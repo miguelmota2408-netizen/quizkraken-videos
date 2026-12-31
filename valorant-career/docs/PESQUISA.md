@@ -1,7 +1,7 @@
 # Pesquisa (31/12/2026)
 
-Feita por busca na web. Os sites (incluindo vlr.gg) não puderam ser abertos diretamente neste ambiente, então os
-dados vêm dos resumos da busca e **não foram conferidos página a página**.
+Primeiro por busca na web; depois os elencos foram **conferidos nas páginas de time do vlr.gg** (31/12/2026).
+O formato do circuito, os mapas e os agentes vêm dos resumos de busca.
 
 ## Circuito 2027
 - 32 parceiros, 8 por região. Kickoff com 12 times (8 parceiros + 4 das classificatórias; na China a divisão é outra).
@@ -9,14 +9,13 @@ dados vêm dos resumos da busca e **não foram conferidos página a página**.
 - Mapas na rotação: Abyss, Bind, Corrode, Haven, Lotus, Summit, Sunset (a rotação deve mudar em janeiro).
 - 30 agentes; o mais novo é Hush (duelista).
 
-## Confiança nos elencos
-| Situação | Times |
-|---|---|
-| Noticiados | 100T, G2, KRÜ, LEV, LOUD, NRG, SEN, BBL, FNC, M8, KC, TH, TL, VIT, Aurora, CR, PRX, RRQ, T1, ZETA, AG |
-| Parciais ou fontes divergentes | FUT, FULL SENSE, GAM, Gen.G, BLG, EDG, JDG, Trace, TYLOO, Weibo, XLG, Nova, DRG, AQG |
-| **Fictícios** (não achei o elenco) | MIBR (ainda não anunciado), Shopify Rebellion Black, 2Game, 9z, YFP, NAVI Junior, Eternal Fire, Galatasaray, Barça, PCIFIC, Eintracht Frankfurt, Nongshim, DRX, VARREL, QT DIG∞, Xipto, Revenant XSpark, A Team |
-
-Chutes meus a revisar: o quinto de JDG (`lanz`, inventado), o quinto de Gen.G (`Ray`) e as funções de vários jogadores.
+## Elencos
+- Conferidos no vlr.gg, incluindo os times que aparecem nos quatro Kickoffs de 2027.
+- **MIBR**: a página não lista jogadores ativos, então o elenco é **fictício**.
+- **Xi Lai Gaming**: o site lista só quatro jogadores; o quinto (`Zeus`) vem de notícia não confirmada.
+- **Aurora**: o site marca B1SK e chiwa como inativos; o jogo mantém os dois para completar o time.
+- O vlr.gg não informa função nem idade: **funções, idades e notas são estimativas**, sobretudo no Tier 2
+  (muitos aparecem como "Flex").
 
 ## Principais fontes
 - https://www.talkesport.com/news/valorant/vct-2027-rosters/
@@ -25,3 +24,4 @@ Chutes meus a revisar: o quinto de JDG (`lanz`, inventado), o quinto de Gen.G (`
 - https://esports.gg/news/valorant/all-32-partnered-teams-for-vct-2027/
 - https://dotesports.com/valorant/news/vct-2027-roadmap
 - https://www.hotspawn.com/valorant/news/valorant-map-pool
+- https://www.vlr.gg (páginas de evento e de time)
