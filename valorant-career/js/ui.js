@@ -271,14 +271,14 @@
 
   /* ---------- elenco ---------- */
   function elenco() {
-    const st = UI.st, me = C.user(st), ps = C.roster(st, me.id);
+    const st = UI.st, me = C.user(st), ps = C.roster(st, me.id), flexId = E.lineup(ps.slice(0, 5), me.flex).flex;
     return `<h2>Elenco</h2><div class="panel scroll"><table>
       <tr><th></th><th>Nota</th><th>Jogador</th><th>Função</th><th>Id.</th><th title="Mira · Utilitários · Leitura · Clutch">Mir·Uti·Lei·Clu</th><th>Moral</th><th>Forma</th><th>Rating</th>${C.diff(st).real ? '<th>Cansaço</th>' : ''}<th>2026 R/ACS</th><th>Valor</th><th>Salário</th><th>Contr.</th><th>Ações</th></tr>
-      ${ps.map((p, i) => `<tr class="${i < 5 ? 'me' : ''}"><td class="cond">${i < 5 ? 'Titular' : 'Reserva'}</td><td class="ovr">${C.ovr(p)}</td><td>${nickCell(p)} ${p.igl ? '<span class="tag">IGL</span>' : ''} ${stars(p)}<div class="small muted">${p.pool.join(', ')}</div></td>
+      ${ps.map((p, i) => `<tr class="${i < 5 ? 'me' : ''}"><td class="cond">${i < 5 ? 'Titular' : 'Reserva'}</td><td class="ovr">${C.ovr(p)}</td><td>${nickCell(p)} ${p.igl ? '<span class="tag">IGL</span>' : ''} ${p.id === flexId ? '<span class="tag teal">FLEX</span>' : ''} ${stars(p)}<div class="small muted">${p.pool.join(', ')}</div></td>
         <td>${ROLES[p.role]}</td><td>${age(p)}</td><td>${p.attrs.aim}·${p.attrs.util}·${p.attrs.sense}·${p.attrs.clutch}</td><td>${Math.round(p.morale)}</td>
         <td class="${p.form > 0.5 ? 'teal' : p.form < -0.5 ? 'red' : ''}">${p.form > 0.5 ? '▲' : p.form < -0.5 ? '▼' : '–'}</td><td>${p.career.maps ? (p.career.ratingSum / p.career.maps).toFixed(2) : '–'}</td>${C.diff(st).real ? `<td class="${p.fatigue > 40 ? 'red' : ''}">${Math.round(p.fatigue || 0)}</td>` : ''}<td>${past(p)}</td><td class="gold">${money(C.value(p))}</td><td>${money(p.salary)}</td><td>${p.contract}a</td>
         <td class="acts">${i >= 5 ? `<select data-change="promote" data-arg="${i}" aria-label="Promover ${esc(p.nick)}"><option value="">Titular no lugar de…</option>${ps.slice(0, 5).map((q, j) => `<option value="${i},${j}">${esc(q.nick)}</option>`).join('')}</select>` : ''}
-          <button class="sm" data-do="igl" data-arg="${p.id}" ${p.igl ? 'disabled' : ''}>IGL</button> <button class="sm" data-do="renew" data-arg="${p.id}">Renovar</button> <button class="sm" data-do="release" data-arg="${p.id}">Dispensar</button> <button class="sm" data-do="sell" data-arg="${p.id}" ${windowOpen(st) ? '' : 'disabled'} title="Proposta: ${money(C.offer(st, p.id))}">Vender ${money(C.offer(st, p.id))}</button></td></tr>`).join('')}
+          <button class="sm" data-do="igl" data-arg="${p.id}" ${p.igl ? 'disabled' : ''}>IGL</button> ${i < 5 ? `<button class="sm" data-do="flex" data-arg="${p.id}" ${p.id === flexId ? 'disabled' : ''} title="Faz a segunda função que cada mapa pede">Flex</button>` : ''} <button class="sm" data-do="renew" data-arg="${p.id}">Renovar</button> <button class="sm" data-do="release" data-arg="${p.id}">Dispensar</button> <button class="sm" data-do="sell" data-arg="${p.id}" ${windowOpen(st) ? '' : 'disabled'} title="Proposta: ${money(C.offer(st, p.id))}">Vender ${money(C.offer(st, p.id))}</button></td></tr>`).join('')}
     </table></div>
     <div class="panel" style="margin-top:16px"><h3>Time</h3><p>Entrosamento <b>${Math.round(me.teamwork)}</b>${C.diff(st).real ? ` · jogadores fora do idioma principal: <b>${C.outsiders(C.starters(st, me.id))}</b>` : ''} · folha anual <b>${money(C.payroll(st, me.id))}</b></p>
       <div class="row" style="margin-top:8px">${MAPS.map(m => `<span class="tag">${m.name} <b class="teal">${Math.round(me.mapProf[m.id])}</b></span>`).join('')}</div>
@@ -286,6 +286,7 @@
   }
   A.promote = v => { if (!v) return; const [i, j] = v.split(',').map(Number); C.swap(UI.st, i, j); save(); render(); };
   const act = (fn) => id => { const err = fn(UI.st, id); if (err) toast(err); else save(); render(); };
+  A.flex = act((st, id) => (C.setFlex(st, id), null));
   A.igl = act((st, id) => (C.setIgl(st, id), null));
   A.renew = act(C.renew);
   A.release = (id, btn) => { if (armed(btn, 'Multa 25%. Confirmar?')) act(C.release)(id); };
@@ -375,7 +376,7 @@
     return `<h2>Manual tático</h2><h3>Ataque</h3><div class="grid g3">${Object.values(E.ATK_TACTICS).map(card).join('')}</div>
       <h3 style="margin-top:18px">Defesa</h3><div class="grid g3">${Object.values(E.DEF_TACTICS).map(card).join('')}</div>
       <h3 style="margin-top:18px">Economia</h3><div class="panel"><p>Vitória: $3.000. Derrotas seguidas: $1.900 e depois $2.400 ou $2.900. Abate: $200. Plant: $300 para cada atacante. Máximo $9.000.<br><b>Full</b> compra rifle e colete; <b>Força</b> gasta o que tiver; <b>Meia</b> gasta só o que ainda permite comprar tudo no round seguinte; <b>Eco</b> guarda.<br>Colete leve $400, pesado $1.000, cada carga de habilidade $200. Quem morre perde arma e colete; quem sobrevive mantém. Colega rico compra para o pobre. Em desvantagem, quem tem arma cara pode desistir do round para guardá-la. A economia zera na troca de lado.</p></div>
-      <h3 style="margin-top:18px">Funções e composição</h3><div class="panel"><p><b>Duelista</b> abre espaço. <b>Controlador</b> solta fumaças. <b>Iniciador</b> busca informação. <b>Sentinela</b> segura flancos e sites. Jogar sem uma das quatro funções reduz o desempenho. O que mais pesa é o <b>meta do mapa</b>: quanto cada agente é usado ali no circuito real.</p></div>
+      <h3 style="margin-top:18px">Funções e composição</h3><div class="panel"><p><b>Duelista</b> abre espaço. <b>Controlador</b> solta fumaças. <b>Iniciador</b> busca informação. <b>Sentinela</b> segura flancos e sites. O <b>flex</b> é o quinto jogador: faz a segunda função que o mapa pede, como segundo controlador em Bind ou segundo duelista em Ascent. Escolha o seu na aba Elenco. Jogar sem uma das quatro funções reduz o desempenho. O que mais pesa é o <b>meta do mapa</b>: quanto cada agente é usado ali no circuito real.</p></div>
       <h3 style="margin-top:18px">Mapas</h3><p class="row" style="margin-bottom:10px"><span class="lbl">No veto</span>${[['todos', 'Todos os ' + MAPS.length], ['rotacao', 'Rotação competitiva (7)']].map(([v, l]) => `<button class="sm ${(UI.st.pool || 'todos') === v ? 'on' : ''}" data-do="pool" data-arg="${v}">${l}</button>`).join('')}</p><div class="grid g3">${MAPS.map(m => `<div class="panel"><h3>${m.name}</h3><p class="small">${m.tip}<br><span class="muted">Fortes no jogo: ${m.meta.join(', ')}</span></p></div>`).join('')}</div>`;
   }
   A.pool = v => { UI.st.pool = v; save(); render(); };

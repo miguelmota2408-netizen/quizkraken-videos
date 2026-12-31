@@ -58,11 +58,36 @@ function series(a, b, n) {
   check('ninguém salta pelo mapa', jumps === 0);
 }
 
+/* flex: faz a segunda função do mapa */
+{
+  const T = globalThis.ELENCOS.teams, seen = {};
+  let dup = 0, n = 0;
+  for (const t of T) for (const map of MAPS) {
+    const ps = t.roster.slice(0, 5).map((p, i) => ({ id: t.id + i, role: p.r, pool: p.p })), L = E.lineup(ps), c = E.autoComp(ps, map);
+    const r = E.agentRole(c[L.flex]), two = ps.filter(p => E.agentRole(c[p.id]) === r).length > 1;
+    n++; if (two) { dup++; (seen[map.id] = seen[map.id] || {})[r] = (seen[map.id][r] || 0) + 1; }
+  }
+  const top = id => Object.entries(seen[id]).sort((a, b) => b[1] - a[1])[0][0];
+  check('flex faz a segunda função em mais de 75% dos casos', dup / n > 0.75);
+  check('segunda função muda com o mapa', top('ascent') === 'D' && top('haven') === 'D' && top('icebox') === 'C' && top('summit') === 'S');
+}
+
 const even = series(80, 80, 1400);
 console.log('iguais', even.win.toFixed(3), 'ataque', even.atk.toFixed(3), 'rounds', even.rpm.toFixed(1), 'seg', even.secs.toFixed(0), even.hows);
 console.log(Object.entries(even.byMap).map(([k, v]) => `${k} ${(v[0] / v[1]).toFixed(2)}`).join(' | '));
 check('times iguais perto de 50%', Math.abs(even.win - 0.5) < 0.05);
 check('lado atacante entre 42% e 55%', even.atk > 0.42 && even.atk < 0.55);
+/* o modo rápido (jogos que ninguém assiste) precisa dar o mesmo resultado que o completo */
+{
+  let atk = 0, r = 0, w5 = 0, w0 = 0;
+  for (let g = 0; g < 1300; g++) {
+    const id = MAPS[g % MAPS.length].id, m = E.finishMatch(E.createMatch(mk('A', 80), mk('B', 80), id), true);
+    w0 += m.winner === 0; m.log.forEach(l => { r++; atk += l.winner === l.atk; });
+    w5 += E.finishMatch(E.createMatch(mk('A', 85), mk('B', 80), id), true).winner === 0;
+  }
+  console.log('rápido: iguais', (w0 / 1300).toFixed(3), 'ataque', (atk / r).toFixed(3), '+5:', (w5 / 1300).toFixed(3));
+  check('modo rápido equilibrado', Math.abs(w0 / 1300 - 0.5) < 0.05 && Math.abs(atk / r - 0.515) < 0.03 && w5 / 1300 > 0.65 && w5 / 1300 < 0.82);
+}
 const up5 = series(85, 80, 700), up12 = series(88, 76, 700);
 console.log('+5:', up5.win.toFixed(3), '+12:', up12.win.toFixed(3));
 check('+5 de nota vence entre 60% e 85%', up5.win > 0.6 && up5.win < 0.85);

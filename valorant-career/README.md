@@ -34,6 +34,9 @@ leitura do dinheiro do rival e, no fim, o desempenho por tipo de compra.
   os dois precisa ficar toda sobre o piso do minimapa. Quem vê um inimigo de perto para e luta.
 - A força da composição vem do **meta real**: a porcentagem de times que usam cada agente em cada mapa. Meta pesa mais que
   gosto do jogador e função. Se os times de verdade jogam sem uma função no mapa, a falta dela não é punida.
+- **Flex**: quatro jogadores cobrem duelista, controlador, iniciador e sentinela; o quinto faz a segunda função que o mapa
+  pede, medida pelo uso real. O coach escolhe o flex na aba Elenco ou na tela de agentes.
+- Jogos que ninguém assiste usam um modo rápido: mesmos duelos, economia e composição, sem posições no mapa.
 - A vantagem de ataque ou defesa em cada mapa é ajustada para se aproximar da do circuito.
 
 ## Circuito

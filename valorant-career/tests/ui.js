@@ -42,6 +42,11 @@ const noImages = !require('fs').existsSync(path.join(__dirname, '..', 'img')); /
   await click('.comp button:nth-child(2)');
   await click('.picker [data-arg=Sage]');
   await shot('05-agentes');
+  await click('[data-do=bestComp]');
+  await click('.comp button:not(:has(.flexmark))');
+  await click('[data-do=makeFlex]');
+  await shot('05b-flex');
+  if (!(await page.textContent('.comp')).includes('FLEX')) errors.push('sem flex na composição');
   await click('[data-do=startMap]');
   await click('[data-do=speed][data-arg="4"]');
   await click('[data-do=order][data-arg="def:auto"], [data-do=order][data-arg="atk:auto"]');

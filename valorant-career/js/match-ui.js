@@ -60,25 +60,29 @@
     const map = E.mapById(S.maps[S.idx]);
     const st = UI.st, me = C.user(st);
     const saved = me.comps[map.id] || {};
-    S.comp = Object.assign(E.autoComp(S.teams[0].players, map), Object.fromEntries(Object.entries(saved).filter(([id]) => S.teams[0].players.some(p => p.id === id))));
-    if (new Set(Object.values(S.comp)).size < 5) S.comp = E.autoComp(S.teams[0].players, map);
+    S.comp = Object.assign(E.autoComp(S.teams[0].players, map, S.teams[0].flex), Object.fromEntries(Object.entries(saved).filter(([id]) => S.teams[0].players.some(p => p.id === id))));
+    if (new Set(Object.values(S.comp)).size < 5) S.comp = E.autoComp(S.teams[0].players, map, S.teams[0].flex);
     renderAgents();
   };
   const sg = v => (v > 0.04 ? '+' : '') + (Math.abs(v) < 0.05 ? 0 : v).toFixed(1);
-  A.bestComp = () => { S.comp = E.autoComp(S.teams[0].players, E.mapById(S.maps[S.idx])); renderAgents(); };
+  A.bestComp = () => { S.comp = E.autoComp(S.teams[0].players, E.mapById(S.maps[S.idx]), S.teams[0].flex); renderAgents(); };
   function renderAgents() {
-    const map = E.mapById(S.maps[S.idx]), ps = S.teams[0].players, info = E.compInfo(S.comp, map, ps);
+    const map = E.mapById(S.maps[S.idx]), ps = S.teams[0].players, info = E.compInfo(S.comp, map, ps, S.teams[0].flex);
+    const L = E.lineup(ps, S.teams[0].flex), second = E.secondRoles(map), ordinal = r => `segund${r === 'S' ? 'a' : 'o'} ${ROLES[r].toLowerCase()}`;
+    const flexer = ps.find(p => p.id === L.flex), doing = flexer && E.agentRole(S.comp[flexer.id]), twice = ps.filter(p => E.agentRole(S.comp[p.id]) === doing).length > 1;
     if (!ps.some(p => p.id === S.sel)) S.sel = ps[0].id;
     const cur = ps.find(p => p.id === S.sel);
     app.innerHTML = `<div class="wrap"><div class="cond red">Mapa ${S.idx + 1} · placar da série ${S.score[0]} x ${S.score[1]}</div><h2>${map.name}: composição</h2>
       <p class="muted">${map.tip} </p>
       <p><b class="cond">Meta do mapa</b> <span class="small muted">% de times que usam, no circuito real${map.old ? ' (mapa fora da rotação: dados antigos misturados ao meta atual)' : ''}</span><br>${map.meta.map(a => `<span class="tag">${a} ${E.usage(a, map)}%</span>`).join(' ')}</p>
-      <div class="comp">${ps.map(p => `<button class="${p.id === S.sel ? 'on' : ''}" data-do="selPlayer" data-arg="${p.id}">${G.Imagens.icon(S.comp[p.id], 'face')}<b>${esc(p.nick)}</b><span>${S.comp[p.id]}</span><span class="small">${ROLES[p.role]} · nota ${C.ovr(p)}</span></button>`).join('')}</div>
-      <div class="panel" style="margin:14px 0"><p>Agente de <b>${esc(cur.nick)}</b> <span class="muted">· prefere ${cur.pool.join(', ')}</span></p>
+      ${flexer ? `<p><b class="cond">Flex: ${esc(flexer.nick)}</b> <span class="small muted">neste mapa os times levam</span> ${second.map(([r, v], i) => `<span class="tag ${i ? '' : 'teal'}">${ordinal(r)} ${Math.min(99, v)}%</span>`).join(' ')}</p>` : ''}
+      <div class="comp">${ps.map(p => `<button class="${p.id === S.sel ? 'on' : ''}" data-do="selPlayer" data-arg="${p.id}">${G.Imagens.icon(S.comp[p.id], 'face')}<b>${esc(p.nick)}</b><span>${S.comp[p.id]}</span><span class="small">${p.id === L.flex ? `<b class="flexmark">FLEX</b> ${doing ? (twice ? ordinal(doing) : ROLES[doing]) : ''}` : ROLES[E.agentRole(S.comp[p.id])]} · nota ${C.ovr(p)}</span></button>`).join('')}</div>
+      <div class="panel" style="margin:14px 0"><p>Agente de <b>${esc(cur.nick)}</b> <span class="muted">· prefere ${cur.pool.join(', ')}</span> ${cur.id === L.flex ? '' : `<button class="sm" data-do="makeFlex" data-arg="${cur.id}">Usar como flex</button>`}</p>
         <div class="roles">${Object.entries(AGENTS).map(([r, list]) => `<div><div class="cond small muted">${ROLES[r]}</div><div class="picker">${list.slice().sort((x, y) => E.usage(y, map) - E.usage(x, map)).map(n => { const use = E.usage(n, map), who = ps.find(p => S.comp[p.id] === n); return `<button class="${who ? (who.id === S.sel ? 'on' : 'used') : ''} ${cur.pool.includes(n) ? 'pref' : ''}" data-do="agent" data-arg="${n}" title="${n}${who ? ' · ' + esc(who.nick) : ''}">${G.Imagens.icon(n, 'face')}<span>${n}</span><span class="use ${use >= 40 ? 'hot' : use < 8 ? 'cold' : ''}">${use}%</span></button>`; }).join('')}</div></div>`).join('')}</div>
-        <p style="margin-top:12px">Ajuste da composição: <b class="${info.bonus < 0 ? 'red' : 'teal'}">${info.bonus > 0 ? '+' : ''}${info.bonus.toFixed(1)}</b> <span class="small">= meta ${sg(info.meta)} · funções ${sg(info.roles)} · gosto dos jogadores ${sg(info.taste)}</span> ${info.notes.map(n => `<span class="red small">· ${n}</span>`).join(' ')} <span class="small muted">· contorno verde: agentes preferidos · clicar num agente em uso troca os dois jogadores</span></p></div>
+        <p style="margin-top:12px">Ajuste da composição: <b class="${info.bonus < 0 ? 'red' : 'teal'}">${info.bonus > 0 ? '+' : ''}${info.bonus.toFixed(1)}</b> <span class="small">= meta ${sg(info.meta)} · funções ${sg(info.roles)} · encaixe dos jogadores ${sg(info.taste)}</span> ${info.notes.map(n => `<span class="red small">· ${n}</span>`).join(' ')} <span class="small muted">· contorno verde: agentes preferidos · clicar num agente em uso troca os dois jogadores</span></p></div>
       <button class="primary" data-do="startMap">Entrar no servidor</button> <button data-do="bestComp">Montar pelo meta</button></div>`;
   }
+  A.makeFlex = id => { C.setFlex(UI.st, id); S.teams[0].flex = id; A.bestComp(); };
   A.selPlayer = id => { S.sel = id; renderAgents(); };
   A.agent = v => {
     const pid = S.sel, other = Object.keys(S.comp).find(k => S.comp[k] === v && k !== pid);

@@ -39,21 +39,24 @@
   /* a vê b se nenhum ponto da reta entre eles cai fora do piso */
   function sees(id, a, b) {
     const f = floorOf(id), n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4) || 1, dx = (b[0] - a[0]) / n, dy = (b[1] - a[1]) / n;
-    for (let k = 0; k <= n; k++) if (!f[Math.floor((a[1] + dy * k) / CELL) * M + Math.floor((a[0] + dx * k) / CELL)]) return false;
+    let x = a[0] / CELL, y = a[1] / CELL; const sx = dx / CELL, sy = dy / CELL;
+    for (let k = 0; k <= n; k++, x += sx, y += sy) if (!f[(y | 0) * M + (x | 0)]) return false;
     return true;
   }
   /* ajuste do ataque em cada mapa, para o motor repetir o % real (tools/calibrar.js) */
   const BIAS = G.BIAS || {};
-  const legs = {};
+  const QUICK_ATK = 0.905; // peso do ataque no modo rápido, ajustado em tests/balance.js
+  const legs = new Map();
   /* trecho entre dois pontos vizinhos: pontos da rota, comprimento e se é teleporte */
   function leg(m, a, b) {
-    const key = m.id + a + '-' + b;
-    if (legs[key]) return legs[key];
+    let mine = legs.get(m); if (!mine) legs.set(m, mine = {});
+    const known = mine[a] || (mine[a] = {});
+    if (known[b]) return known[b];
     const R = (G.ROTAS && G.ROTAS[m.id]) || {}, rev = R[`${b}-${a}`];
     const pts = R[`${a}-${b}`] || (rev && rev.slice().reverse()) || [m.nodes[a], m.nodes[b]];
     const cuts = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]));
     const tp = m.tp.some(([x, y]) => x === a && y === b);
-    return (legs[key] = { pts, cuts, tp, len: tp ? 60 : cuts.reduce((x, y) => x + y, 0) || 1 });
+    return (known[b] = { pts, cuts, tp, len: tp ? 60 : cuts.reduce((x, y) => x + y, 0) || 1 });
   }
   /* ponto na fração p do caminho de a para b */
   function along(m, a, b, p) {
@@ -65,16 +68,19 @@
     const t = L.cuts[i] ? Math.min(1, d / L.cuts[i]) : 0, [q, r] = [L.pts[i], L.pts[i + 1]];
     return [q[0] + (r[0] - q[0]) * t, q[1] + (r[1] - q[1]) * t];
   }
+  const fixes = {};
   /* ponto de rota que raspa numa quina vai para o centro da célula de piso mais próxima */
   function onFloor(id, p) {
     if (isFloor(id, p[0], p[1])) return p;
+    const memo = fixes[id] || (fixes[id] = {}), cell = Math.floor(p[1] / CELL) * M + Math.floor(p[0] / CELL);
+    if (memo[cell]) return memo[cell];
     const f = floorOf(id), i0 = Math.floor(p[0] / CELL), j0 = Math.floor(p[1] / CELL);
     let best = p, bd = 1e9;
     for (let j = Math.max(0, j0 - 8); j <= Math.min(M - 1, j0 + 8); j++) for (let i = Math.max(0, i0 - 8); i <= Math.min(M - 1, i0 + 8); i++) {
       const d = Math.hypot(i - i0, j - j0);
       if (f[j * M + i] && d < bd) { bd = d; best = [(i + 0.5) * CELL, (j + 0.5) * CELL]; }
     }
-    return best;
+    return (memo[cell] = best);
   }
   const r2 = v => Math.round(v * 100) / 100;
   /* os cinco de um lado não ficam empilhados: cada um tem um afastamento, encurtado se houver parede */
@@ -133,37 +139,88 @@
   const agentRole = a => Object.keys(AGENTS).find(r => AGENTS[r].includes(a));
   /* taxa de escolha (0..100) do agente no mapa, no circuito real */
   const usage = (a, map) => map.use[a] || 0;
-  const META = 5.5, COMFORT = 0.25, OFFROLE = -0.5;
-  /* domínio do jogador: agente preferido ajuda, função que não é a dele atrapalha */
-  const comfort = (p, a) => (p.pool && p.pool.includes(a) ? COMFORT : p.role !== 'F' && agentRole(a) !== p.role ? OFFROLE : 0);
+  const META = 5.5, COMFORT = 0.25, OFFROLE = -0.8;
+  const BASE = ['D', 'C', 'I', 'S'];
+
+  /* segunda função: o que o quinto jogador faz no mapa, pelo uso real. Uma função usada por 177% dos times
+   * significa que 77% levam um segundo dela. Devolve [[função, %], ...] do mais comum ao menos comum */
+  const secondRoles = map => map.second || (map.second = BASE
+    .map(r => [r, AGENTS[r].reduce((x, a) => x + usage(a, map), 0) - 100])
+    .filter(x => x[1] > 4).sort((x, y) => y[1] - x[1]));
+
+  /* quem é o flex e quem cobre cada uma das quatro funções. flex: id escolhido pelo coach (opcional) */
+  const lineups = {};
+  function lineup(players, flex) {
+    const key = players.map(p => p.id + p.role + (p.pool || []).join()).join() + '|' + (flex || '');
+    if (lineups[key]) return lineups[key];
+    const inPool = (p, r) => (p.pool || []).filter(a => agentRole(a) === r).length;
+    const suits = (p, r) => (p.role === r ? 3 : inPool(p, r) ? 0 : -3) + inPool(p, r) * 0.6;
+    const range = p => new Set((p.pool || []).map(agentRole)).size;
+    const forced = players.some(p => p.id === flex);
+    let best = null;
+    const go = (k, left, got, v) => {
+      if (k === BASE.length || !left.length) {
+        const f = left[0];
+        if (forced && (!f || f.id !== flex)) return;
+        if (f) v += (f.role === 'F' ? 2 : 0) + range(f) * 0.5 + (inPool(f, 'D') ? 0.3 : 0); // segundo duelista é a troca mais comum
+        if (!best || v > best.v) best = { v, flex: f && f.id, base: got };
+        return;
+      }
+      left.forEach(p => go(k + 1, left.filter(x => x !== p), Object.assign({}, got, { [p.id]: BASE[k] }), v + suits(p, BASE[k])));
+    };
+    go(0, players, {}, 0);
+    return (lineups[key] = best || { base: {} });
+  }
+  /* encaixe do jogador no agente. O flex troca de função sem perder; os outros perdem fora da sua.
+   * Um flex de uma função só (sem ser "Flex" nem ter agentes de outras) se adapta pior */
+  function comfort(p, a, L) {
+    const r = agentRole(a), likes = p.pool && p.pool.includes(a);
+    if (p.id === L.flex) {
+      if (likes) return COMFORT;
+      return p.role === 'F' || p.role === r ? 0 : new Set((p.pool || []).map(agentRole)).size > 1 ? -0.2 : -0.5;
+    }
+    if (r === L.base[p.id] || r === p.role) return likes ? COMFORT : r === p.role ? 0 : -0.3;
+    return likes ? 0 : OFFROLE;
+  }
   const topUse = map => map.top || (map.top = Object.values(map.use).sort((x, y) => y - x).slice(0, 5).reduce((x, y) => x + y, 0));
-  /* quanto a composição vale em pontos de nota. O meta do mapa pesa mais que gosto e função */
-  function compInfo(comp, map, players) {
-    const list = Object.values(comp), roles = list.map(agentRole), notes = [];
-    const fit = list.reduce((x, a) => x + usage(a, map), 0) / topUse(map); // 1 = os cinco mais usados
-    const meta = (fit - 0.6) * META;
-    let gap = 0;
-    [['C', 'Sem controlador (sem fumaças)', -4], ['I', 'Sem iniciador (pouca informação)', -2.5], ['S', 'Sem sentinela (flancos abertos)', -2], ['D', 'Sem duelista (entrada fraca)', -2]]
-      .forEach(([r, txt, v]) => { if (!roles.includes(r)) { gap += v; if (fit < 0.8) notes.push(txt); } });
-    if (roles.filter(r => r === 'D').length > 2) { gap -= 2; if (fit < 0.8) notes.push('Duelistas demais'); }
-    gap *= clamp((1 - fit) * 2, 0, 1); // se os times de verdade jogam assim no mapa, a falta de uma função não pesa
-    const taste = (players || []).reduce((x, p) => x + (comp[p.id] ? comfort(p, comp[p.id]) : 0), 0);
+  const MISS = { C: ['Sem controlador (sem fumaças)', 4], I: ['Sem iniciador (pouca informação)', 2.5], S: ['Sem sentinela (flancos abertos)', 2], D: ['Sem duelista (entrada fraca)', 2] };
+  const PAIR = { D: 'Dois duelistas', C: 'Dois controladores', I: 'Dois iniciadores', S: 'Duas sentinelas' };
+  const ROLE_OF = Object.fromEntries(BASE.flatMap(r => AGENTS[r].map(a => [a, r])));
+  /* funções: falta de uma (não pesa se os times de verdade jogam assim no mapa) e repetição do que ninguém repete */
+  function structure(list, map, notes) {
+    const n = { D: 0, C: 0, I: 0, S: 0 }; let sum = 0, gap = 0, shape = 0;
+    list.forEach(a => { n[ROLE_OF[a]]++; sum += usage(a, map); });
+    const fit = sum / topUse(map), second = map.share || (map.share = Object.fromEntries(secondRoles(map)));
+    BASE.forEach(r => {
+      if (!n[r]) { gap -= MISS[r][1]; if (notes && fit < 0.8) notes.push(MISS[r][0]); }
+      const v = second[r] || 0;
+      if (n[r] > 1 && v < 35) { shape -= (1 - v / 35) * (n[r] - 1); if (notes && v < 20) notes.push(`${PAIR[r]} é raro neste mapa`); }
+    });
+    if (n.D > 2) { gap -= 2; if (notes && fit < 0.8) notes.push('Duelistas demais'); }
+    return { fit, roles: gap * clamp((1 - fit) * 2, 0, 1) + shape };
+  }
+  /* quanto a composição vale em pontos de nota. O meta do mapa pesa mais que encaixe e função */
+  function compInfo(comp, map, players, flex) {
+    const list = Object.values(comp), notes = [], L = lineup(players, flex);
+    const { fit, roles } = structure(list, map, notes), meta = (fit - 0.6) * META;
+    const taste = players.reduce((x, p) => x + (comp[p.id] ? comfort(p, comp[p.id], L) : 0), 0);
     list.filter(a => usage(a, map) < 8).forEach(a => notes.push(`${a} quase não é usado aqui (${usage(a, map)}%)`));
-    return { bonus: meta + gap + taste, meta, roles: gap, taste, fit, notes };
+    return { bonus: meta + roles + taste, meta, roles, taste, fit, notes };
   }
   /* escolhe os cinco agentes: o que está forte no mapa, dividido entre quem joga melhor com cada um */
-  function autoComp(players, map) {
-    const all = Object.keys(AGENTS).flatMap(r => AGENTS[r]), unit = META / topUse(map);
-    const mood = {}; all.forEach(a => (mood[a] = usage(a, map) * unit + (rnd() - 0.5) * 0.55)); // variação entre os times
-    let beam = [{ v: 0, c: [] }];
+  function autoComp(players, map, flex) {
+    const L = lineup(players, flex), unit = META / topUse(map), all = Object.keys(ROLE_OF);
+    const mood = all.map(a => usage(a, map) * unit + (rnd() - 0.5) * 0.55); // variação entre os times
+    let beam = [{ v: 0, mask: 0, c: [] }];
     players.forEach(p => {
+      const opts = all.map((a, i) => [i, mood[i] + comfort(p, a, L)]).sort((x, y) => y[1] - x[1]).slice(0, 9);
       const next = [];
-      beam.forEach(b => all.forEach(a => { if (!b.c.includes(a)) next.push({ v: b.v + mood[a] + comfort(p, a), c: b.c.concat(a) }); }));
-      beam = next.sort((x, y) => y.v - x.v).slice(0, 24);
+      beam.forEach(b => opts.forEach(([i, v]) => { if (!(b.mask >> i & 1)) next.push({ v: b.v + v, mask: b.mask | 1 << i, c: b.c.concat(all[i]) }); }));
+      beam = next.sort((x, y) => y.v - x.v).slice(0, 50);
     });
-    const toComp = c => Object.fromEntries(players.map((p, i) => [p.id, c[i]]));
-    beam.forEach(b => (b.v += compInfo(toComp(b.c), map).roles));
-    return toComp(beam.sort((x, y) => y.v - x.v)[0].c);
+    beam.forEach(b => (b.v += structure(b.c, map).roles));
+    const best = beam.reduce((x, y) => (y.v > x.v ? y : x)).c;
+    return Object.fromEntries(players.map((p, i) => [p.id, best[i]]));
   }
 
   /* ---------- partida ---------- */
@@ -171,10 +228,10 @@
   function createMatch(teamA, teamB, mapId, opts) {
     const map = mapById(mapId);
     const sides = [teamA, teamB].map((t, i) => {
-      const comp = Object.assign(autoComp(t.players, map), t.comp || {});
+      const comp = Object.assign(autoComp(t.players, map, t.flex), t.comp || {});
       return {
         team: t, idx: i, score: 0, halfScore: [0, 0], lossStreak: 0, timeouts: 2, boost: 0,
-        comp, info: compInfo(comp, map, t.players), history: [],
+        comp, info: compInfo(comp, map, t.players, t.flex), history: [],
         ps: t.players.map(p => ({
           p, agent: comp[p.id], credits: 800, weapon: 'classic', armor: 0, kit: 0, ult: ri(0, 3),
           ultCost: ri(6, 8), k: 0, d: 0, a: 0, dmg: 0, fk: 0, fd: 0, plants: 0, defuses: 0, clutches: 0, kastR: 0,
@@ -312,7 +369,7 @@
   }
 
   /* opts por lado: { tactic, site, buy } ; ausente = IA */
-  function playRound(m, orders, wantFrames) {
+  function playRound(m, orders, wantFrames, quick) {
     if (m.over) return null;
     const map = m.map, atk = m.attacker, def = 1 - atk;
     const buys = [0, 1].map(i => buy(m, i, orders && orders[i]));
@@ -331,7 +388,7 @@
       const ultReady = x.ult >= x.ultCost;
       if (ultReady) x.ult = 0;
       units.push({
-        x, side: si, n, hp: 1, node: si === atk ? 'a' : 'd', route: [], prog: 0, wait: 0, moved: -9, engaged: false, tight: false, xy: null, kills: 0, touched: false, traded: false,
+        x, side: si, n, hp: 1, node: si === atk ? 'a' : 'd', route: [], prog: 0, wait: 0, moved: -9, engaged: false, tight: false, xy: null, spot: '', sight: [], kills: 0, touched: false, traded: false,
         util: 1 + x.kit, ultOn: ultReady, saving: false // uma habilidade é gratuita por round
       });
     }));
@@ -421,7 +478,7 @@
       if (ctx.util) pw *= 1.28;
       if (u.ultOn) pw *= 1.3;
       if (u.x.weapon === 'op' && ctx.holding) pw *= 1.12;
-      if (u.side === atkIdx) pw *= BIAS[map.id] || 1;
+      if (u.side === atkIdx) pw *= (BIAS[map.id] || 1) * (u.edge || 1);
       return pw;
     };
 
@@ -484,9 +541,37 @@
       u: units.map(u => ({ side: u.side, hp: u.hp, node: u.node, leg: u.hp ? u.leg : null, xy: u.xy.map(r2), carry: u === carrier, plant: (u === carrier && plantProg > 0) }))
     });
 
+    /* partida que ninguém assiste: os mesmos duelos, sem posição no mapa */
+    if (quick) {
+      const site = target, still = Math.sqrt(map.atk / (100 - map.atk)) * QUICK_ATK;
+      units.forEach(u => { u.xy = [0, 0]; u.node = site; u.edge = u.side === atk ? still / (BIAS[map.id] || 1) : 1; });
+      t = Math.max(12, hitTime - 8);
+      committed = true;
+      while (winner === null) {
+        t += ri(2, 9);
+        const A = aliveOf(R, atk), D = aliveOf(R, def), a = pick(A), d = pick(D);
+        const hold = rnd() < 0.7 ? (planted ? a : d) : null; // quem segura o ângulo
+        a.moved = hold === a ? -9 : t; d.moved = hold === d ? -9 : t;
+        duel(a, d, site);
+        const na = aliveOf(R, atk).length, nd = aliveOf(R, def).length;
+        if (!nd) { winner = atk; how = 'elim'; break; }
+        if (!na) { winner = def; how = planted ? 'defuse' : 'elim'; if (planted) { const u = pick(aliveOf(R, def)); u.x.defuses++; u.x.ult++; } break; }
+        if (!planted && rnd() < (na > nd ? 0.36 : na === nd ? 0.2 : 0.08)) {
+          const u = carrier && carrier.hp ? carrier : pick(aliveOf(R, atk));
+          planted = { site, at: t }; u.x.plants++; u.x.ult++;
+        }
+        if (planted && t - planted.at >= 45) { winner = atk; how = 'boom'; }
+        else if (!planted && t >= 100) { winner = def; how = 'time'; }
+        if (planted && nd < na - 1) trySave(def, na, false);
+        if (winner === null && planted && aliveOf(R, def).every(u => u.saving)) { winner = atk; how = 'boom'; }
+      }
+    }
+
     /* barreiras: na fase de compra os times já saem da base; a defesa chega aos sites, o ataque ao começo dos corredores */
-    for (let k = 0; k < 9; k++) units.forEach(u => { if (u.side === def || k < 4) step(u); });
-    units.forEach(u => { u.xy = place(map, u); u.moved = -9; });
+    if (!quick) {
+      for (let k = 0; k < 9; k++) units.forEach(u => { if (u.side === def || k < 4) step(u); });
+      units.forEach(u => { u.xy = place(map, u); u.moved = -9; });
+    }
     if (wantFrames) snapshot();
 
     while (winner === null) {
@@ -521,7 +606,12 @@
       if (planted && t - planted.at === 6) trySave(def, aliveOf(R, atk).length, false);
       if (planted && t - planted.at === 30) trySave(def, aliveOf(R, atk).length, true);
       if (!planted && t === 80) trySave(atk, aliveOf(R, def).length, true);
-      units.forEach(u => { if (u.hp) { step(u); u.xy = place(map, u); } });
+      units.forEach(u => {
+        if (!u.hp) return;
+        step(u);
+        const spot = u.node + (u.route[0] || '') + u.prog + u.tight;
+        if (spot !== u.spot) { u.spot = spot; u.xy = place(map, u); }
+      });
       /* spike solta */
       if (spikeLoose) {
         const L = spikeLoose, near = u => Math.hypot(u.xy[0] - L.xy[0], u.xy[1] - L.xy[1]) < 60 && sees(map.id, u.xy, L.xy);
@@ -538,8 +628,10 @@
       const contacts = [];
       units.forEach(u => (u.engaged = false));
       A.forEach(a => D.forEach(d => {
+        const c = a.sight[d.n] || (a.sight[d.n] = {});
+        if (c.a !== a.xy || c.d !== d.xy) { c.a = a.xy; c.d = d.xy; c.ok = sees(map.id, a.xy, d.xy); }
         const far = Math.hypot(a.xy[0] - d.xy[0], a.xy[1] - d.xy[1]);
-        if (!sees(map.id, a.xy, d.xy)) { // no mesmo lugar, cada um numa quina: um dos dois sai para procurar
+        if (!c.ok) { // no mesmo lugar, cada um numa quina: um dos dois sai para procurar
           if (a.node === d.node && !a.route.length && !d.route.length) (rnd() < 0.5 ? a : d).tight = true;
           return;
         }
@@ -652,7 +744,7 @@
     return true;
   }
 
-  function finishMatch(m) { while (!m.over) playRound(m); return m; }
+  function finishMatch(m, quick) { while (!m.over) playRound(m, null, false, quick); return m; }
 
   function playerStats(m, side) {
     const rounds = Math.max(1, m.round);
@@ -699,5 +791,5 @@
     return pool.map(id => [id, v(id)]).sort((a, b) => (type === 'p' ? b[1] - a[1] : a[1] - b[1]))[0][0];
   }
 
-  G.Engine = { along, isFloor, sees, usage, rnd, setSeed, ri, pick, wpick, clamp, mapById, path, ATK_TACTICS, DEF_TACTICS, agentRole, autoComp, compInfo, createMatch, playRound, finishMatch, timeout, playerStats, autoVeto, autoChoice, vetoSeq, poolIds, suggestBuy, previewBuy, nextLoss, gearValue, econStats };
+  G.Engine = { secondRoles, lineup, along, isFloor, sees, usage, rnd, setSeed, ri, pick, wpick, clamp, mapById, path, ATK_TACTICS, DEF_TACTICS, agentRole, autoComp, compInfo, createMatch, playRound, finishMatch, timeout, playerStats, autoVeto, autoChoice, vetoSeq, poolIds, suggestBuy, previewBuy, nextLoss, gearValue, econStats };
 })(typeof window !== 'undefined' ? window : globalThis);

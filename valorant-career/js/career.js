@@ -256,7 +256,7 @@
     const players = starters(st, id);
     const edge = (id === st.userTeam ? diff(st).bonus : 0) - (diff(st).real ? outsiders(players) * 0.9 : 0) + prepEdge(st, id);
     const mine = id === st.userTeam;
-    return { id, name: t.name, players, teamwork: t.teamwork, mapProf: t.mapProf, coach: t.coach + (mine ? staffLvl(st, 'assist') * 6 : 0), clutch: mine ? staffLvl(st, 'mental') : (t.staffLvl || 0) / 2, comp: {}, edge };
+    return { id, name: t.name, players, teamwork: t.teamwork, mapProf: t.mapProf, coach: t.coach + (mine ? staffLvl(st, 'assist') * 6 : 0), clutch: mine ? staffLvl(st, 'mental') : (t.staffLvl || 0) / 2, comp: {}, flex: t.flex, edge };
   }
   function afterMap(st, match) {
     match.sides.forEach((s, i) => {
@@ -278,7 +278,7 @@
     const need = Math.ceil(bo / 2), score = [0, 0], maps = [];
     const ta = engineTeam(st, a), tb = engineTeam(st, b);
     for (const id of veto.maps) {
-      const m = E.finishMatch(E.createMatch(ta, tb, id));
+      const m = E.finishMatch(E.createMatch(ta, tb, id), true);
       afterMap(st, m); score[m.winner]++;
       maps.push({ map: id, score: [m.sides[0].score, m.sides[1].score] });
       if (score[m.winner] >= need) break;
@@ -677,5 +677,7 @@
     });
   }
 
-  G.Career = { CREATE_BUDGET, createBudget, DIFFS, diff, value, squadValue, offer, sell, outsiders, PHASES, TRAINING, newWorld, takeTeam, createTeam, user, roster, starters, strength, payroll, ovr, phaseInfo, advance, reportUserMatch, nextPhase, beginPhase, standings, engineTeam, afterMap, train, teamOf, price, buyout, canSign, sign, release, renew, swap, setIgl, byPoints, regionTeams, news, STAFF, staffLvl, staffPayroll, hireStaff, fireStaff, LEAGUES, LEAGUE_NAMES, CITY, isOpen, isIntl, leagueTeams, homeLeague, REGION_LEAGUES, HOME_LEAGUE };
+  /* flex: quem faz a segunda função do mapa */
+  function setFlex(st, pid) { user(st).flex = pid; }
+  G.Career = { setFlex, CREATE_BUDGET, createBudget, DIFFS, diff, value, squadValue, offer, sell, outsiders, PHASES, TRAINING, newWorld, takeTeam, createTeam, user, roster, starters, strength, payroll, ovr, phaseInfo, advance, reportUserMatch, nextPhase, beginPhase, standings, engineTeam, afterMap, train, teamOf, price, buyout, canSign, sign, release, renew, swap, setIgl, byPoints, regionTeams, news, STAFF, staffLvl, staffPayroll, hireStaff, fireStaff, LEAGUES, LEAGUE_NAMES, CITY, isOpen, isIntl, leagueTeams, homeLeague, REGION_LEAGUES, HOME_LEAGUE };
 })(typeof window !== 'undefined' ? window : globalThis);

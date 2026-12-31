@@ -137,3 +137,4 @@ td.ovr { display: table-cell; white-space: nowrap; }
 .picker .use { font-size: 11px; color: var(--muted); }
 .picker .use.hot { color: #1de9b6; }
 .picker .use.cold { color: #ff7a85; }
+.comp button b.flexmark { display: inline; font-size: inherit; color: #12b894; }
