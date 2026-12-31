@@ -5,20 +5,18 @@
   const pos = (m, n) => [m.nodes[n][0] * K, m.nodes[n][1] * K];
   const lerp = (a, b, t) => a + (b - a) * t;
 
-  /* piso em blocos: um desenho próprio, sem linhas de rota */
+  /* sem a imagem do mapa: o mesmo piso que o motor usa, em células */
+  const plain = {};
   function floor(ctx, m) {
-    const rects = [];
-    const box = (x0, y0, x1, y1, r) => rects.push([Math.min(x0, x1) - r, Math.min(y0, y1) - r, Math.abs(x1 - x0) + 2 * r, Math.abs(y1 - y0) + 2 * r]);
-    Object.keys(m.nodes).forEach(n => {
-      const [x, y] = pos(m, n);
-      box(x, y, x, y, m.sites.includes(n) ? 52 : n === 'a' || n === 'd' || n === 'a2' ? 40 : 27);
-    });
-    m.edges.split(' ').filter(e => !/[~^]/.test(e)).forEach(e => {
-      const [a, b] = e.split('-'), [ax, ay] = pos(m, a), [bx, by] = pos(m, b);
-      box(ax, ay, bx, ay, 19); box(bx, ay, bx, by, 19); // corredor em L
-    });
-    ctx.fillStyle = '#48606f'; rects.forEach(([x, y, w, h]) => ctx.fillRect(x - 3, y - 3, w + 6, h + 6));
-    ctx.fillStyle = '#243544'; rects.forEach(([x, y, w, h]) => ctx.fillRect(x, y, w, h));
+    if (!plain[m.id]) {
+      const c = plain[m.id] = document.createElement('canvas'); c.width = c.height = S;
+      const x = c.getContext('2d'), k = S / 200;
+      for (const [color, g] of [['#48606f', 2], ['#243544', 0]]) {
+        x.fillStyle = color;
+        for (let j = 0; j < 200; j++) for (let i = 0; i < 200; i++) if (G.Engine.isFloor(m.id, i * 5 + 2, j * 5 + 2)) x.fillRect(i * k - g, j * k - g, k + 2 * g, k + 2 * g);
+      }
+    }
+    ctx.drawImage(plain[m.id], 0, 0);
   }
   function base(ctx, m, planted) {
     ctx.clearRect(0, 0, S, S);
@@ -52,21 +50,13 @@
     ctx.textAlign = 'center';
   }
 
-  const OFFSET = [[0, 0], [23, -15], [-23, 15], [22, 18], [-22, -18]];
-  /* ponto na fração p da rota; com a imagem do mapa, a rota acompanha as paredes */
-  function along(m, a, b, p) {
-    const pts = (G.Imagens && G.Imagens.route(m.id, a, b)) || [m.nodes[a], m.nodes[b]];
-    const len = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]));
-    let d = p * len.reduce((x, y) => x + y, 0), i = 0;
-    while (i < len.length - 1 && d > len[i]) d -= len[i++];
-    const t = len[i] ? d / len[i] : 0;
-    return [lerp(pts[i][0], pts[i + 1][0], t) * K, lerp(pts[i][1], pts[i + 1][1], t) * K];
-  }
-  function unitXY(m, u, i, frac) {
-    let [x, y] = pos(m, u.node);
-    if (u.next && u.hp) [x, y] = along(m, u.node, u.next, Math.min(1, u.prog + 0.34 * frac));
-    const o = OFFSET[i % 5];
-    return [x + o[0] + (u.side ? 5 : -5), y + o[1]];
+  /* posição entre um segundo e o próximo: anda pela rota do motor, que nunca atravessa parede */
+  function unitXY(m, u, v, frac) {
+    if (!v || !v.hp) return u.xy.map(c => c * K);
+    if (!v.leg) return u.xy.map((c, k) => lerp(c, v.xy[k], frac) * K);
+    const [from, to, p0, p1] = v.leg, at = p => G.Engine.along(m, from, to, p);
+    const now = at(lerp(p0, p1, frac)), a = at(p0), b = at(p1);
+    return [0, 1].map(c => (now[c] + lerp(u.xy[c] - a[c], v.xy[c] - b[c], frac)) * K);
   }
 
   /* round: resultado do motor; info[side][i] = {agent, nick, color} */
@@ -74,6 +64,7 @@
     if (canvas.width !== S) canvas.width = canvas.height = S;
     const ctx = canvas.getContext('2d');
     const f = round && round.frames[Math.min(round.frames.length - 1, tick)];
+    const next = f && round.frames[tick + 1];
     base(ctx, m, f && f.planted);
     if (!f) return;
     const now = f.t;
@@ -85,17 +76,17 @@
         });
       }
     });
-    const where = {};
     f.u.forEach((u, idx) => {
       const i = idx % 5, inf = info[u.side][i];
-      const [x, y] = unitXY(m, u, i, frac);
-      where[inf.nick] = [x, y];
+      const [x, y] = unitXY(m, u, next && next.u[idx], frac);
+      const shooting = round.events.some(e => e.type === 'kill' && e.t === now && e.killer === inf.nick);
       if (!u.hp) {
         ctx.strokeStyle = inf.color; ctx.globalAlpha = 0.45; ctx.lineWidth = 4;
         ctx.beginPath(); ctx.moveTo(x - 7, y - 7); ctx.lineTo(x + 7, y + 7); ctx.moveTo(x + 7, y - 7); ctx.lineTo(x - 7, y + 7); ctx.stroke();
         ctx.globalAlpha = 1; return;
       }
       const face = G.Imagens && G.Imagens.agent(inf.agent);
+      if (shooting) { ctx.fillStyle = 'rgba(236,232,225,.35)'; ctx.beginPath(); ctx.arc(x, y, 23, 0, 7); ctx.fill(); }
       ctx.fillStyle = inf.color; ctx.beginPath(); ctx.arc(x, y, face ? 17 : 13, 0, 7); ctx.fill();
       if (face) {
         ctx.save(); ctx.beginPath(); ctx.arc(x, y, 14, 0, 7); ctx.clip();
@@ -107,19 +98,18 @@
       if (u.carry) { ctx.fillStyle = '#f2c94c'; diamond(ctx, x + 14, y - 13, 6); }
     });
     round.events.forEach(e => {
-      if (e.type !== 'kill' || now < e.t || now - e.t > 1) return;
-      const a = where[e.killer], b = where[e.victim];
-      if (!a || !b) return;
+      if (e.type !== 'kill' || now !== e.t) return;
+      const a = e.from.map(c => c * K), b = e.to.map(c => c * K);
       ctx.strokeStyle = e.hs ? '#f2c94c' : '#ece8e1'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
     });
     if (f.spike) {
-      const [x, y] = pos(m, f.spike);
+      const [x, y] = f.spike.map(c => c * K);
       ctx.fillStyle = f.planted && Math.floor((now + frac) * 2) % 2 ? '#fff' : '#ff4655';
       diamond(ctx, x, y, 12);
     }
   }
   function diamond(ctx, x, y, r) { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.fill(); }
 
-  G.Map2D = { draw };
+  G.Map2D = { draw, unitXY };
 })(window);

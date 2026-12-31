@@ -10,7 +10,7 @@
   const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
   let store = { maps: {}, agents: {} };
   try { store = Object.assign(store, JSON.parse(localStorage.getItem(KEY))); } catch (e) { /* sem armazenamento */ }
-  const imgs = { maps: {}, agents: {} }, routes = {};
+  const imgs = { maps: {}, agents: {} };
 
   const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
   const canvas = s => { const c = document.createElement('canvas'); c.width = c.height = s; return c; };
@@ -99,7 +99,7 @@
   function persist() {
     try { localStorage.setItem(KEY, JSON.stringify(store)); return true; } catch (e) { return false; }
   }
-  /* imagens da pasta img/: a tela não pode ser lida de volta em file://, por isso as rotas vêm prontas em rotas.js */
+  /* imagens da pasta img/: a tela não pode ser lida de volta em file://, por isso rotas e piso vêm prontos em rotas.js */
   const own = { maps: {}, agents: {} };
   const bundled = () => Promise.all([
     ...CALIBRATED.map(m => loadImg(`img/maps/${m.id}.png`).then(i => { own.maps[m.id] = i; }, () => {})),
@@ -126,7 +126,6 @@
         if (!res) { failed.push(`${file.name}: não encaixa em ${map.name} (use o minimapa limpo, visto de cima)`); continue; }
         store.maps[map.id] = res.canvas.toDataURL('image/png');
         imgs.maps[map.id] = await loadImg(store.maps[map.id]);
-        delete routes[map.id];
         done.push(map.name);
       } else {
         const c = canvas(96), k = 96 / Math.max(img.width, img.height);
@@ -138,23 +137,34 @@
     }
     return { done, failed, saved: persist() };
   }
-  function clear() { store = { maps: {}, agents: {} }; imgs.maps = {}; imgs.agents = {}; Object.keys(routes).forEach(k => delete routes[k]); persist(); }
+  function clear() { store = { maps: {}, agents: {} }; imgs.maps = {}; imgs.agents = {}; persist(); }
 
   const mapImg = id => imgs.maps[id] || own.maps[id] || null;
+  /* rotas prontas de rotas.js, as mesmas que o motor usa */
   function route(id, a, b) {
-    if (!imgs.maps[id]) {
-      const R = own.maps[id] && G.ROTAS && G.ROTAS[id];
-      return R ? R[`${a}-${b}`] || (R[`${b}-${a}`] && R[`${b}-${a}`].slice().reverse()) || null : null;
-    }
-    if (!routes[id]) { const c = canvas(SIZE); c.getContext('2d').drawImage(imgs.maps[id], 0, 0, SIZE, SIZE); routes[id] = buildRoutes(MAPS.find(m => m.id === id), analyse(c).grid); }
-    const r = routes[id][`${a}-${b}`], rev = routes[id][`${b}-${a}`];
-    return r || (rev && rev.slice().reverse()) || null;
+    const R = G.ROTAS && G.ROTAS[id];
+    return R ? R[`${a}-${b}`] || (R[`${b}-${a}`] && R[`${b}-${a}`].slice().reverse()) || null : null;
   }
   const src = name => store.agents[name] || (own.agents[name] ? own.agents[name].src : '');
   const icon = (name, cls) => (src(name) ? `<img class="${cls || 'ag'}" alt="" src="${src(name)}">` : '');
   const thumb = id => { const i = mapImg(id); return i ? `<img class="thumb" alt="" src="${i.src}">` : ''; };
   /* usado por tools/gerar_rotas.js, com a imagem em data: */
-  async function buildFor(id, dataUrl) { const c = canvas(SIZE); c.getContext('2d').drawImage(await loadImg(dataUrl), 0, 0, SIZE, SIZE); return buildRoutes(MAPS.find(m => m.id === id), analyse(c).grid); }
+  async function buildFor(id, dataUrl) {
+    const c = canvas(SIZE); c.getContext('2d').drawImage(await loadImg(dataUrl), 0, 0, SIZE, SIZE);
+    return { routes: buildRoutes(MAPS.find(m => m.id === id), analyse(c).grid), floor: floorBits(c) };
+  }
+  /* piso em 200x200 (células de 3 px), um dígito hexadecimal a cada 4 células: é o que o motor usa como parede */
+  function floorBits(c) {
+    const d = c.getContext('2d').getImageData(0, 0, SIZE, SIZE).data, M = 200, k = SIZE / M;
+    let out = '', acc = 0;
+    for (let q = 0; q < M * M; q++) {
+      let n = 0; const x = (q % M) * k, y = Math.floor(q / M) * k;
+      for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) if (d[((y + b) * SIZE + x + a) * 4 + 3] > 180) n++;
+      acc = acc * 2 + (n >= 8 ? 1 : 0);
+      if (q % 4 === 3) { out += acc.toString(16); acc = 0; }
+    }
+    return out;
+  }
 
   /* ---------- janela ---------- */
   function panel(report) {

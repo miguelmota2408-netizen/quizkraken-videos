@@ -36,6 +36,12 @@ Elencos e estatísticas vêm das páginas do vlr.gg. Circuito, mapas, agentes e 
 - Summit: minimapa e nomes de lugares de `valorant-api.com`.
 - Quedas de sentido único são tratadas como passagem comum.
 
+## Meta de agentes
+- Porcentagem de escolha por mapa nas páginas de agentes do vlr.gg: Champions 2026, Stage 2, torneios de fim de ano e
+  classificatórias do Kickoff 2027 (coleta em 31/12/2026). Eventos fortes e recentes pesam mais.
+- Fracture, Icebox e Pearl estão fora da rotação: 60% vem de eventos de 2025 e do começo de 2026, 40% do meta geral de hoje.
+- Limite: portas, caixas, alturas e fumaças não bloqueiam a visão na simulação.
+
 ## Logos
 - 146 dos 149 times, das páginas de time do vlr.gg. Logos escuros foram clareados ou ganharam uma placa clara.
 

@@ -1,6 +1,9 @@
 /* Simula várias temporadas inteiras sem interface: node tests/career.js */
 require('../js/elencos.js');
+require('../js/meta.js');
+require('../js/rotas.js');
 require('../js/data.js');
+require('../js/ajuste.js');
 require('../js/engine.js');
 require('../js/career.js');
 const { Engine: E, Career: C, DATA } = globalThis;

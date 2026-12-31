@@ -1,6 +1,9 @@
 /* Testes de equilíbrio do motor: node tests/balance.js */
 require('../js/elencos.js');
+require('../js/meta.js');
+require('../js/rotas.js');
 require('../js/data.js');
+require('../js/ajuste.js');
 require('../js/engine.js');
 const E = globalThis.Engine, { MAPS } = globalThis.DATA;
 E.setSeed(12345);
@@ -34,6 +37,27 @@ function series(a, b, n) {
   return { win: winA / n, atk: atkW / rounds, rpm: rounds / n, secs: secs / rounds, hows, byMap };
 }
 
+/* visão: nenhum abate atravessa parede e ninguém pisa fora do mapa */
+{
+  let walls = 0, off = 0, jumps = 0, kills = 0, steps = 0;
+  for (const map of MAPS) for (let g = 0; g < 2; g++) {
+    const m = E.createMatch(mk('A', 80), mk('B', 80), map.id);
+    while (!m.over) {
+      const r = E.playRound(m, null, true);
+      r.events.filter(e => e.type === 'kill').forEach(e => { kills++; if (!E.sees(map.id, e.from, e.to)) walls++; });
+      r.frames.forEach((f, i) => f.u.forEach((u, k) => {
+        steps++; if (!E.isFloor(map.id, ...u.xy)) off++;
+        const p = i && r.frames[i - 1].u[k];
+        if (p && Math.hypot(u.xy[0] - p.xy[0], u.xy[1] - p.xy[1]) > 130 && !map.tp.length) jumps++;
+      }));
+    }
+  }
+  console.log('abates', kills, 'por parede', walls, '| posições', steps, 'fora do piso', off, 'saltos', jumps);
+  check('nenhum abate atravessa parede (arredondamento: até 0,5%)', walls / kills < 0.005);
+  check('ninguém fora do piso (até 0,5%)', off / steps < 0.005);
+  check('ninguém salta pelo mapa', jumps === 0);
+}
+
 const even = series(80, 80, 1400);
 console.log('iguais', even.win.toFixed(3), 'ataque', even.atk.toFixed(3), 'rounds', even.rpm.toFixed(1), 'seg', even.secs.toFixed(0), even.hows);
 console.log(Object.entries(even.byMap).map(([k, v]) => `${k} ${(v[0] / v[1]).toFixed(2)}`).join(' | '));
@@ -46,7 +70,7 @@ check('+12 de nota vence mais de 85%', up12.win > 0.85);
 
 const m = E.createMatch(mk('A', 80), mk('B', 80), 'bind');
 const r = E.playRound(m, null, true);
-check('frames gerados', r.frames.length === r.seconds);
+check('frames gerados', r.frames.length === r.seconds + 1);
 E.finishMatch(m);
 const s = E.playerStats(m, 0).concat(E.playerStats(m, 1));
 check('abates = mortes', s.reduce((t, x) => t + x.k - x.d, 0) === 0);

@@ -29,6 +29,13 @@ Preços das 18 armas, coletes e bônus de derrota seguem o jogo. O dinheiro zera
 Dá para mudar a compra de cada jogador, passar arma para um colega e definir quando economizar. O painel mostra uma
 leitura do dinheiro do rival e, no fim, o desempenho por tipo de compra.
 
+## Partida e meta
+- Cada jogador tem posição contínua, anda na velocidade do jogo pelas rotas do mapa e só atira em quem vê: a reta entre
+  os dois precisa ficar toda sobre o piso do minimapa. Quem vê um inimigo de perto para e luta.
+- A força da composição vem do **meta real**: a porcentagem de times que usam cada agente em cada mapa. Meta pesa mais que
+  gosto do jogador e função. Se os times de verdade jogam sem uma função no mapa, a falta dela não é punida.
+- A vantagem de ataque ou defesa em cada mapa é ajustada para se aproximar da do circuito.
+
 ## Circuito
 Classificatória → Kickoff → Challengers 1 → Masters Seoul → Cup 1 → Challengers 2 → Masters València →
 Esports World Cup → Cup 2 → Champions Austin → offseason, com as classificatórias abertas entre eles.
@@ -54,6 +61,8 @@ no vlr.gg e aparecem com a sigla.
 ## Regerar dados
     python3 -I tools/gerar_elencos.py stats.json js/elencos.js stats2.json times2.json tools/nascimentos.txt
     node tools/gerar_rotas.js      # rotas dos 13 mapas, a partir de img/maps
+    python3 -I tools/coletar_meta.py js/meta.js   # uso de agentes por mapa, do vlr.gg
+    node tools/calibrar.js         # equilíbrio de cada mapa (cerca de 2 minutos)
     python3 -I tools/preparar_logos.py originais img/teams   # logos legíveis no fundo escuro
 
 Os `.json` são coletas do vlr.gg e não estão no repositório. Para corrigir uma idade, edite `tools/nascimentos.txt`.

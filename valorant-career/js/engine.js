@@ -31,19 +31,86 @@
   });
   const mapById = id => MAPS.find(m => m.id === id);
 
+  /* ---------- geometria: piso, rotas e linha de visão (js/rotas.js) ---------- */
+  const M = 200, CELL = 1000 / M, SPEED = 42; // células do piso; unidades do mapa por segundo (~5,5 m/s)
+  const floors = {};
+  const floorOf = id => floors[id] || (floors[id] = Uint8Array.from({ length: M * M }, (_, q) => (parseInt(G.PISO[id][q >> 2], 16) >> (3 - q % 4)) & 1));
+  const isFloor = (id, x, y) => x >= 0 && y >= 0 && x < 1000 && y < 1000 && floorOf(id)[Math.floor(y / CELL) * M + Math.floor(x / CELL)] === 1;
+  /* a vê b se nenhum ponto da reta entre eles cai fora do piso */
+  function sees(id, a, b) {
+    const f = floorOf(id), n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4) || 1, dx = (b[0] - a[0]) / n, dy = (b[1] - a[1]) / n;
+    for (let k = 0; k <= n; k++) if (!f[Math.floor((a[1] + dy * k) / CELL) * M + Math.floor((a[0] + dx * k) / CELL)]) return false;
+    return true;
+  }
+  /* ajuste do ataque em cada mapa, para o motor repetir o % real (tools/calibrar.js) */
+  const BIAS = G.BIAS || {};
+  const legs = {};
+  /* trecho entre dois pontos vizinhos: pontos da rota, comprimento e se é teleporte */
+  function leg(m, a, b) {
+    const key = m.id + a + '-' + b;
+    if (legs[key]) return legs[key];
+    const R = (G.ROTAS && G.ROTAS[m.id]) || {}, rev = R[`${b}-${a}`];
+    const pts = R[`${a}-${b}`] || (rev && rev.slice().reverse()) || [m.nodes[a], m.nodes[b]];
+    const cuts = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]));
+    const tp = m.tp.some(([x, y]) => x === a && y === b);
+    return (legs[key] = { pts, cuts, tp, len: tp ? 60 : cuts.reduce((x, y) => x + y, 0) || 1 });
+  }
+  /* ponto na fração p do caminho de a para b */
+  function along(m, a, b, p) {
+    if (!b) return m.nodes[a];
+    const L = leg(m, a, b);
+    if (L.tp) return m.nodes[p < 0.5 ? a : b];
+    let d = p * L.len, i = 0;
+    while (i < L.cuts.length - 1 && d > L.cuts[i]) d -= L.cuts[i++];
+    const t = L.cuts[i] ? Math.min(1, d / L.cuts[i]) : 0, [q, r] = [L.pts[i], L.pts[i + 1]];
+    return [q[0] + (r[0] - q[0]) * t, q[1] + (r[1] - q[1]) * t];
+  }
+  /* ponto de rota que raspa numa quina vai para o centro da célula de piso mais próxima */
+  function onFloor(id, p) {
+    if (isFloor(id, p[0], p[1])) return p;
+    const f = floorOf(id), i0 = Math.floor(p[0] / CELL), j0 = Math.floor(p[1] / CELL);
+    let best = p, bd = 1e9;
+    for (let j = Math.max(0, j0 - 8); j <= Math.min(M - 1, j0 + 8); j++) for (let i = Math.max(0, i0 - 8); i <= Math.min(M - 1, i0 + 8); i++) {
+      const d = Math.hypot(i - i0, j - j0);
+      if (f[j * M + i] && d < bd) { bd = d; best = [(i + 0.5) * CELL, (j + 0.5) * CELL]; }
+    }
+    return best;
+  }
+  const r2 = v => Math.round(v * 100) / 100;
+  /* os cinco de um lado não ficam empilhados: cada um tem um afastamento, encurtado se houver parede */
+  const SPREAD = [[-4, 0], [27, -20], [-29, 18], [26, 23], [-27, -22]];
+  function place(m, u) {
+    const b = onFloor(m.id, along(m, u.node, u.route[0], u.prog)), o = SPREAD[u.n], sx = u.side ? 5 : 0;
+    if (u.tight) return b;
+    for (const k of [1, 0.6, 0.3]) {
+      const p = [b[0] + (o[0] + sx) * k, b[1] + o[1] * k];
+      if (sees(m.id, b, p)) return p;
+    }
+    return b;
+  }
+
+  const paths = {};
+  /* caminho mais curto em distância; devolve sempre uma cópia */
   function path(m, from, to, avoid) {
     if (from === to) return [];
-    const prev = { [from]: null }, q = [from];
-    while (q.length) {
-      const n = q.shift();
+    const key = `${m.id} ${from} ${to} ${avoid ? avoid.join() : ''}`;
+    if (!paths[key]) paths[key] = shortest(m, from, to, avoid);
+    return paths[key].slice();
+  }
+  function shortest(m, from, to, avoid) {
+    const dist = { [from]: 0 }, prev = {}, open = new Set([from]);
+    while (open.size) {
+      let n = null;
+      open.forEach(x => { if (n === null || dist[x] < dist[n]) n = x; });
+      open.delete(n);
+      if (n === to) { const p = []; for (let c = to; c !== from; c = prev[c]) p.unshift(c); return p; }
       for (const x of m.adj[n]) {
-        if (x in prev || (avoid && avoid.includes(x) && x !== to)) continue;
-        prev[x] = n;
-        if (x === to) { const p = [to]; let c = n; while (c !== from) { p.unshift(c); c = prev[c]; } return p; }
-        q.push(x);
+        if (avoid && avoid.includes(x) && x !== to) continue;
+        const d = dist[n] + leg(m, n, x).len;
+        if (!(x in dist) || d < dist[x]) { dist[x] = d; prev[x] = n; open.add(x); }
       }
     }
-    return avoid ? path(m, from, to) : [];
+    return avoid ? shortest(m, from, to) : [];
   }
 
   /* ---------- táticas ---------- */
@@ -64,40 +131,39 @@
 
   /* ---------- composição ---------- */
   const agentRole = a => Object.keys(AGENTS).find(r => AGENTS[r].includes(a));
-  function autoComp(players, map) {
-    const used = [], out = {};
-    const need = ['C', 'D', 'I', 'S'];
-    const order = [...players].sort((a, b) => (a.role === 'F') - (b.role === 'F'));
-    const roleOf = {};
-    order.forEach(p => {
-      let r = p.role;
-      const count = x => Object.values(roleOf).filter(v => v === x).length;
-      if (r === 'F') r = need.find(n => !count(n)) || (count('I') < 2 ? 'I' : 'D');
-      else if (count(r) >= (r === 'S' ? 1 : 2)) r = need.find(n => !count(n)) || 'I';
-      roleOf[p.id] = r;
-    });
-    need.forEach(n => { // garante as quatro funções
-      if (Object.values(roleOf).includes(n)) return;
-      const cand = order.filter(p => Object.values(roleOf).filter(v => v === roleOf[p.id]).length > 1).pop();
-      if (cand) roleOf[cand.id] = n;
-    });
-    players.forEach(p => {
-      const opts = AGENTS[roleOf[p.id]].filter(a => !used.includes(a));
-      const score = a => (map.meta.includes(a) ? 3 : 0) + (p.pool && p.pool.includes(a) ? 4 : 0) + rnd();
-      const best = opts.map(a => [a, score(a)]).sort((x, y) => y[1] - x[1])[0][0];
-      used.push(best); out[p.id] = best;
-    });
-    return out;
-  }
-  function compInfo(comp, map) {
-    const roles = Object.values(comp).map(agentRole);
-    const notes = []; let bonus = 0;
+  /* taxa de escolha (0..100) do agente no mapa, no circuito real */
+  const usage = (a, map) => map.use[a] || 0;
+  const META = 5.5, COMFORT = 0.25, OFFROLE = -0.5;
+  /* domínio do jogador: agente preferido ajuda, função que não é a dele atrapalha */
+  const comfort = (p, a) => (p.pool && p.pool.includes(a) ? COMFORT : p.role !== 'F' && agentRole(a) !== p.role ? OFFROLE : 0);
+  const topUse = map => map.top || (map.top = Object.values(map.use).sort((x, y) => y - x).slice(0, 5).reduce((x, y) => x + y, 0));
+  /* quanto a composição vale em pontos de nota. O meta do mapa pesa mais que gosto e função */
+  function compInfo(comp, map, players) {
+    const list = Object.values(comp), roles = list.map(agentRole), notes = [];
+    const fit = list.reduce((x, a) => x + usage(a, map), 0) / topUse(map); // 1 = os cinco mais usados
+    const meta = (fit - 0.6) * META;
+    let gap = 0;
     [['C', 'Sem controlador (sem fumaças)', -4], ['I', 'Sem iniciador (pouca informação)', -2.5], ['S', 'Sem sentinela (flancos abertos)', -2], ['D', 'Sem duelista (entrada fraca)', -2]]
-      .forEach(([r, txt, v]) => { if (!roles.includes(r)) { bonus += v; notes.push(txt); } });
-    const meta = Object.values(comp).filter(a => map.meta.includes(a)).length;
-    bonus += meta * 0.5;
-    if (roles.filter(r => r === 'D').length > 2) { bonus -= 2; notes.push('Duelistas demais'); }
-    return { bonus, meta, notes };
+      .forEach(([r, txt, v]) => { if (!roles.includes(r)) { gap += v; if (fit < 0.8) notes.push(txt); } });
+    if (roles.filter(r => r === 'D').length > 2) { gap -= 2; if (fit < 0.8) notes.push('Duelistas demais'); }
+    gap *= clamp((1 - fit) * 2, 0, 1); // se os times de verdade jogam assim no mapa, a falta de uma função não pesa
+    const taste = (players || []).reduce((x, p) => x + (comp[p.id] ? comfort(p, comp[p.id]) : 0), 0);
+    list.filter(a => usage(a, map) < 8).forEach(a => notes.push(`${a} quase não é usado aqui (${usage(a, map)}%)`));
+    return { bonus: meta + gap + taste, meta, roles: gap, taste, fit, notes };
+  }
+  /* escolhe os cinco agentes: o que está forte no mapa, dividido entre quem joga melhor com cada um */
+  function autoComp(players, map) {
+    const all = Object.keys(AGENTS).flatMap(r => AGENTS[r]), unit = META / topUse(map);
+    const mood = {}; all.forEach(a => (mood[a] = usage(a, map) * unit + (rnd() - 0.5) * 0.55)); // variação entre os times
+    let beam = [{ v: 0, c: [] }];
+    players.forEach(p => {
+      const next = [];
+      beam.forEach(b => all.forEach(a => { if (!b.c.includes(a)) next.push({ v: b.v + mood[a] + comfort(p, a), c: b.c.concat(a) }); }));
+      beam = next.sort((x, y) => y.v - x.v).slice(0, 24);
+    });
+    const toComp = c => Object.fromEntries(players.map((p, i) => [p.id, c[i]]));
+    beam.forEach(b => (b.v += compInfo(toComp(b.c), map).roles));
+    return toComp(beam.sort((x, y) => y.v - x.v)[0].c);
   }
 
   /* ---------- partida ---------- */
@@ -108,7 +174,7 @@
       const comp = Object.assign(autoComp(t.players, map), t.comp || {});
       return {
         team: t, idx: i, score: 0, halfScore: [0, 0], lossStreak: 0, timeouts: 2, boost: 0,
-        comp, info: compInfo(comp, map), history: [],
+        comp, info: compInfo(comp, map, t.players), history: [],
         ps: t.players.map(p => ({
           p, agent: comp[p.id], credits: 800, weapon: 'classic', armor: 0, kit: 0, ult: ri(0, 3),
           ultCost: ri(6, 8), k: 0, d: 0, a: 0, dmg: 0, fk: 0, fd: 0, plants: 0, defuses: 0, clutches: 0, kastR: 0,
@@ -265,7 +331,7 @@
       const ultReady = x.ult >= x.ultCost;
       if (ultReady) x.ult = 0;
       units.push({
-        x, side: si, n, hp: 1, node: si === atk ? 'a' : 'd', route: [], prog: 0, wait: 0, kills: 0, touched: false, traded: false,
+        x, side: si, n, hp: 1, node: si === atk ? 'a' : 'd', route: [], prog: 0, wait: 0, moved: -9, engaged: false, tight: false, xy: null, kills: 0, touched: false, traded: false,
         util: 1 + x.kit, ultOn: ultReady, saving: false // uma habilidade é gratuita por round
       });
     }));
@@ -278,7 +344,27 @@
     const carrierOrder = [...attackers].sort((a, b) => (agentRole(a.x.agent) === 'D') - (agentRole(b.x.agent) === 'D'));
     let carrier = carrierOrder[0];
 
-    const goto = (u, node, wait) => { if (u.saving && node !== (u.side === atk ? 'a' : 'd')) return; u.route = path(map, u.node, node); u.goal = node; u.wait = wait || 0; u.prog = 0; };
+    /* muda o destino sem saltos: no meio de um trecho, segue em frente ou dá meia-volta */
+    const goto = (u, node, wait) => {
+      if (u.saving && node !== (u.side === atk ? 'a' : 'd')) return;
+      const nx = u.route[0], dist = p => p.reduce((d, n, i) => d + leg(map, i ? p[i - 1] : p.from, n).len, 0);
+      if (nx && u.prog > 0) {
+        const L = leg(map, u.node, nx), on = path(map, nx, node), back = path(map, u.node, node);
+        on.from = nx; back.from = u.node;
+        if (L.tp || !map.adj[nx].includes(u.node) || L.len * (1 - u.prog) + dist(on) <= L.len * u.prog + dist(back)) u.route = [nx, ...on];
+        else { u.route = [u.node, ...back]; u.node = nx; u.prog = 1 - u.prog; }
+      } else { u.route = path(map, u.node, node); u.prog = 0; }
+      u.goal = node; u.wait = wait || 0; u.tight = false;
+    };
+    const step = u => {
+      u.leg = null;
+      if (u.wait > 0) { u.wait--; return; }
+      if (!u.route.length || u.engaged) return;
+      const from = u.prog;
+      u.prog += SPEED / leg(map, u.node, u.route[0]).len; u.moved = t;
+      u.leg = [u.node, u.route[0], from, Math.min(1, u.prog)]; // trecho andado neste segundo, para a animação
+      if (u.prog >= 1) { u.node = u.route.shift(); u.prog = 0; }
+    };
     const lanes = map.adj[aO.site].filter(n => n !== 'd' && map.adj[n].length > 0);
     const otherSite = pick(map.sites.filter(s => s !== aO.site));
     let hitTime = { default: ri(38, 55), exec: ri(22, 32), rush: ri(2, 5), split: ri(26, 36), fake: ri(34, 46), lurk: ri(26, 40) }[aO.tactic];
@@ -335,11 +421,11 @@
       if (ctx.util) pw *= 1.28;
       if (u.ultOn) pw *= 1.3;
       if (u.x.weapon === 'op' && ctx.holding) pw *= 1.12;
-      if (u.side === atkIdx) pw *= 0.93 + (map.atk - 0.485) * 3;
+      if (u.side === atkIdx) pw *= BIAS[map.id] || 1;
       return pw;
     };
 
-    const moving = u => u.route.length && u.wait <= 0;
+    const moving = u => t - u.moved <= 1;
 
     function duel(a, b, node) {
       const useUtil = u => {
@@ -351,7 +437,7 @@
       const aHold = !moving(a) && moving(b), bHold = !moving(b) && moving(a);
       let pa = power(a, b, { holding: aHold, util: useUtil(a) });
       let pb = power(b, a, { holding: bHold, util: useUtil(b) });
-      const rushing = aO.tactic === 'rush' && committed && t < 25;
+      const rushing = aO.tactic === 'rush' && committed && t < 32;
       if (rushing) { if (a.side === atk) pa *= 1.16; if (b.side === atk) pb *= 1.16; }
       if (lurker && (a === lurker && moving(b))) pa *= 1.25;
       if (lurker && (b === lurker && moving(a))) pb *= 1.25;
@@ -359,7 +445,7 @@
       l.hp = 0; l.x.d++; w.x.k++; w.kills++; w.x.ult++; l.x.ult++;
       w.x.credits = Math.min(9000, w.x.credits + 200);
       w.x.dmg += ri(130, 165); l.x.dmg += ri(0, 90);
-      w.touched = true;
+      w.touched = true; w.wait = Math.max(w.wait, 1); // para e atira
       const hs = rnd() < 0.18 + w.x.p.attrs.aim / 400;
       if (!firstBlood) { firstBlood = true; w.x.fk++; l.x.fd++; }
       const mates = aliveOf(R, w.side).filter(u => u !== w);
@@ -367,8 +453,8 @@
       const prev = kills.filter(k => k.killer === l && t - k.t <= 4);
       prev.forEach(k => (k.victim.traded = true));
       kills.push({ t, killer: w, victim: l });
-      say(t, 'kill', `${w.x.p.nick} eliminou ${l.x.p.nick}`, { side: w.side, killer: w.x.p.nick, victim: l.x.p.nick, weapon: WEAPONS[w.x.weapon].name, hs, node, ka: w.x.agent, va: l.x.agent });
-      if (l === carrier && !planted) { spikeLoose = l.node; carrier = null; say(t, 'drop', 'A spike caiu', { side: atk }); }
+      say(t, 'kill', `${w.x.p.nick} eliminou ${l.x.p.nick}`, { side: w.side, killer: w.x.p.nick, victim: l.x.p.nick, weapon: WEAPONS[w.x.weapon].name, hs, node, ka: w.x.agent, va: l.x.agent, from: w.xy.slice(), to: l.xy.slice() });
+      if (l === carrier && !planted) { spikeLoose = { node: l.node, next: l.route[0], xy: l.xy }; carrier = null; say(t, 'drop', 'A spike caiu', { side: atk }); }
       /* sobrevivente fica com a arma melhor */
       if (WEAPONS[l.x.weapon].power > WEAPONS[w.x.weapon].power + 0.15) w.x.weapon = l.x.weapon;
       const la = aliveOf(R, l.side);
@@ -394,9 +480,14 @@
     }
 
     const snapshot = () => frames.push({
-      t, planted: planted && planted.site, spike: planted ? planted.site : spikeLoose,
-      u: units.map(u => ({ side: u.side, hp: u.hp, node: u.node, next: u.route[0], prog: u.prog, carry: u === carrier, plant: (u === carrier && plantProg > 0) }))
+      t, planted: planted && planted.site, spike: planted ? map.nodes[planted.site] : spikeLoose && spikeLoose.xy.map(Math.round),
+      u: units.map(u => ({ side: u.side, hp: u.hp, node: u.node, leg: u.hp ? u.leg : null, xy: u.xy.map(r2), carry: u === carrier, plant: (u === carrier && plantProg > 0) }))
     });
+
+    /* barreiras: na fase de compra os times já saem da base; a defesa chega aos sites, o ataque ao começo dos corredores */
+    for (let k = 0; k < 9; k++) units.forEach(u => { if (u.side === def || k < 4) step(u); });
+    units.forEach(u => { u.xy = place(map, u); u.moved = -9; });
+    if (wantFrames) snapshot();
 
     while (winner === null) {
       t++;
@@ -430,27 +521,30 @@
       if (planted && t - planted.at === 6) trySave(def, aliveOf(R, atk).length, false);
       if (planted && t - planted.at === 30) trySave(def, aliveOf(R, atk).length, true);
       if (!planted && t === 80) trySave(atk, aliveOf(R, def).length, true);
-      /* movimento: ~3s por trecho */
-      units.forEach(u => {
-        if (!u.hp) return;
-        if (u.wait > 0) { u.wait--; return; }
-        if (!u.route.length) return;
-        u.prog += 0.34;
-        if (u.prog >= 1) { u.node = u.route.shift(); u.prog = 0; }
-      });
+      units.forEach(u => { if (u.hp) { step(u); u.xy = place(map, u); } });
       /* spike solta */
       if (spikeLoose) {
-        const f = aliveOf(R, atk).find(u => u.node === spikeLoose);
+        const L = spikeLoose, near = u => Math.hypot(u.xy[0] - L.xy[0], u.xy[1] - L.xy[1]) < 60 && sees(map.id, u.xy, L.xy);
+        const f = aliveOf(R, atk).find(near);
         if (f) { carrier = f; spikeLoose = null; say(t, 'drop', `${f.x.p.nick} recuperou a spike`, { side: atk }); if (committed) goto(f, target); }
-        else aliveOf(R, atk).slice(0, 1).forEach(u => { if (u.goal !== spikeLoose) goto(u, spikeLoose); });
+        else {
+          const u = aliveOf(R, atk).sort((p, q) => Math.hypot(p.xy[0] - L.xy[0], p.xy[1] - L.xy[1]) - Math.hypot(q.xy[0] - L.xy[0], q.xy[1] - L.xy[1]))[0];
+          if (u && !u.route.length) goto(u, u.node === L.node && L.next ? L.next : L.node);
+          else if (u && u.goal !== L.node && u.goal !== L.next) goto(u, L.node);
+        }
       }
       /* duelos */
       const A = aliveOf(R, atk), D = aliveOf(R, def);
       const contacts = [];
+      units.forEach(u => (u.engaged = false));
       A.forEach(a => D.forEach(d => {
-        const same = a.node === d.node;
-        const near = map.adj[a.node].includes(d.node) && !map.tp.some(([x, y]) => x === a.node && y === d.node);
-        if (same) contacts.push([a, d, 0.5]); else if (near) contacts.push([a, d, moving(a) || moving(d) ? 0.09 : 0.025]);
+        const far = Math.hypot(a.xy[0] - d.xy[0], a.xy[1] - d.xy[1]);
+        if (!sees(map.id, a.xy, d.xy)) { // no mesmo lugar, cada um numa quina: um dos dois sai para procurar
+          if (a.node === d.node && !a.route.length && !d.route.length) (rnd() < 0.5 ? a : d).tight = true;
+          return;
+        }
+        contacts.push([a, d, (far < 170 ? 0.5 : far < 380 ? 0.3 : 0.16) * (a.saving || d.saving ? 0.5 : 1)]);
+        if (far < 330) { a.engaged = !a.saving; d.engaged = !d.saving; } // quem vê o inimigo de perto para e luta
       }));
       const busy = new Set();
       contacts.sort(() => rnd() - 0.5).forEach(([a, d, p]) => {
@@ -605,5 +699,5 @@
     return pool.map(id => [id, v(id)]).sort((a, b) => (type === 'p' ? b[1] - a[1] : a[1] - b[1]))[0][0];
   }
 
-  G.Engine = { rnd, setSeed, ri, pick, wpick, clamp, mapById, path, ATK_TACTICS, DEF_TACTICS, agentRole, autoComp, compInfo, createMatch, playRound, finishMatch, timeout, playerStats, autoVeto, autoChoice, vetoSeq, poolIds, suggestBuy, previewBuy, nextLoss, gearValue, econStats };
+  G.Engine = { along, isFloor, sees, usage, rnd, setSeed, ri, pick, wpick, clamp, mapById, path, ATK_TACTICS, DEF_TACTICS, agentRole, autoComp, compInfo, createMatch, playRound, finishMatch, timeout, playerStats, autoVeto, autoChoice, vetoSeq, poolIds, suggestBuy, previewBuy, nextLoss, gearValue, econStats };
 })(typeof window !== 'undefined' ? window : globalThis);
