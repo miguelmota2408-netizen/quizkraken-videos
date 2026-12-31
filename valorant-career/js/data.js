@@ -56,15 +56,26 @@
       edges: 'a-bl bl-bm bm-B a-al al-am am-A a-mid mid-mt mid-lk lk-B mid-mk mk-A lk-mt mk-mt d-cb cb-B d-ca ca-A mt-d bl-mid al-mid' }
   ];
 
+  /* preços oficiais; power é a força da arma no duelo (regra do jogo) */
   const WEAPONS = {
-    classic: { name: 'Classic', cost: 0, power: 0.55 },
-    ghost: { name: 'Ghost', cost: 500, power: 0.66 },
-    sheriff: { name: 'Sheriff', cost: 800, power: 0.74 },
-    spectre: { name: 'Spectre', cost: 1600, power: 0.84 },
-    bulldog: { name: 'Bulldog', cost: 2050, power: 0.91 },
-    vandal: { name: 'Vandal', cost: 2900, power: 1.10 },
-    phantom: { name: 'Phantom', cost: 2900, power: 1.08 },
-    op: { name: 'Operator', cost: 4700, power: 1.30 }
+    classic: { name: 'Classic', cost: 0, power: 0.55, cls: 'Pistola' },
+    shorty: { name: 'Shorty', cost: 300, power: 0.57, cls: 'Pistola' },
+    frenzy: { name: 'Frenzy', cost: 450, power: 0.63, cls: 'Pistola' },
+    ghost: { name: 'Ghost', cost: 500, power: 0.66, cls: 'Pistola' },
+    sheriff: { name: 'Sheriff', cost: 800, power: 0.74, cls: 'Pistola' },
+    stinger: { name: 'Stinger', cost: 1100, power: 0.77, cls: 'SMG' },
+    spectre: { name: 'Spectre', cost: 1600, power: 0.84, cls: 'SMG' },
+    bucky: { name: 'Bucky', cost: 850, power: 0.73, cls: 'Escopeta' },
+    judge: { name: 'Judge', cost: 1850, power: 0.86, cls: 'Escopeta' },
+    marshal: { name: 'Marshal', cost: 950, power: 0.76, cls: 'Sniper' },
+    outlaw: { name: 'Outlaw', cost: 2400, power: 0.97, cls: 'Sniper' },
+    op: { name: 'Operator', cost: 4700, power: 1.30, cls: 'Sniper' },
+    bulldog: { name: 'Bulldog', cost: 2050, power: 0.91, cls: 'Rifle' },
+    guardian: { name: 'Guardian', cost: 2250, power: 0.95, cls: 'Rifle' },
+    phantom: { name: 'Phantom', cost: 2900, power: 1.08, cls: 'Rifle' },
+    vandal: { name: 'Vandal', cost: 2900, power: 1.10, cls: 'Rifle' },
+    ares: { name: 'Ares', cost: 1600, power: 0.80, cls: 'Metralhadora' },
+    odin: { name: 'Odin', cost: 3200, power: 0.98, cls: 'Metralhadora' }
   };
 
   /* Elencos: temporada 2026 (js/elencos.js). Parceiros: lista do ciclo 2027. */

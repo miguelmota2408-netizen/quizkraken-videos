@@ -110,7 +110,7 @@
         team: t, idx: i, score: 0, halfScore: [0, 0], lossStreak: 0, timeouts: 2, boost: 0,
         comp, info: compInfo(comp, map), history: [],
         ps: t.players.map(p => ({
-          p, agent: comp[p.id], credits: 800, weapon: 'classic', armor: 0, ult: ri(0, 3),
+          p, agent: comp[p.id], credits: 800, weapon: 'classic', armor: 0, kit: 0, ult: ri(0, 3),
           ultCost: ri(6, 8), k: 0, d: 0, a: 0, dmg: 0, fk: 0, fd: 0, plants: 0, defuses: 0, clutches: 0, kastR: 0,
           day: (rnd() - 0.5) * (6 - (p.consistency || 70) / 20) // forma do dia
         }))
@@ -121,44 +121,109 @@
 
   const isPistol = m => m.round === 0 || m.round === 12;
 
-  function buy(m, side, policy) {
-    const s = m.sides[side], ps = s.ps;
-    if (m.round === 12 || m.round === 0) ps.forEach(x => { x.credits = 800; x.weapon = 'classic'; x.armor = 0; });
-    if (m.round >= 24) ps.forEach(x => { x.credits = 5000; x.weapon = 'classic'; x.armor = 0; });
-    const avg = ps.reduce((t, x) => t + x.credits + (x.weapon !== 'classic' ? WEAPONS[x.weapon].cost : 0), 0) / 5;
-    let mode = policy && policy !== 'auto' ? policy : null;
-    if (!mode) {
-      if (isPistol(m)) mode = 'pistol';
-      else if (avg >= 3700) mode = 'full';
-      else if (m.round === 11 || m.round === 23) mode = 'force';
-      else if (avg >= 2600 && (s.lossStreak === 0 || m.sides[1 - side].score >= 11)) mode = 'force';
-      else if (avg >= 2100) mode = 'half';
-      else mode = 'eco';
-    }
-    ps.forEach(x => {
-      const has = x.weapon !== 'classic';
-      const get = (w, armor) => {
-        const c = (x.weapon === w ? 0 : WEAPONS[w].cost) + Math.max(0, armor - x.armor) * 400 + (armor === 2 && x.armor < 2 ? 200 : 0);
-        if (x.credits < c) return false;
-        x.credits -= c; x.weapon = w; x.armor = Math.max(x.armor, armor); return true;
-      };
+  /* ---------- economia ----------
+   * Vitória 3000; derrota 1900/2400/2900 conforme a sequência; quem sobrevive sem plantar (ou deixa explodir) leva 1000;
+   * abate 200; plant 300 por atacante; teto 9000. Arma, colete e habilidades não usadas passam de round. */
+  const FULL_BUY = 3900, KIT = 200, MAX_KIT = 2, ARMOR = [0, 400, 1000];
+  const lossPay = streak => [1900, 1900, 2400, 2900][clamp(streak, 1, 3)];
+  const armorCost = (has, want) => (want <= has ? 0 : ARMOR[want] - ARMOR[has]);
+  const gear = x => ({ credits: x.credits, weapon: x.weapon, armor: x.armor, kit: x.kit });
+  const gearValue = x => WEAPONS[x.weapon].cost + ARMOR[x.armor] + x.kit * KIT;
+  const wealth = x => x.credits + WEAPONS[x.weapon].cost;
+  const nextLoss = s => lossPay(s.lossStreak + 1);
+
+  /* aplica um plano [{weapon, armor, kit}] sobre as fichas; o que não couber no bolso vira drop de um colega ou é cortado */
+  function applyPlan(ps, plan) {
+    const drops = [], want = [];
+    ps.forEach((x, n) => {
+      const p = plan[n] || {};
+      const w = p.weapon && WEAPONS[p.weapon] ? p.weapon : x.weapon;
+      const cost = w === x.weapon ? 0 : WEAPONS[w].cost;
+      if (cost <= x.credits) { x.credits -= cost; x.weapon = w; } else want.push([n, w, cost]);
+    });
+    ps.forEach((x, n) => {
+      const p = plan[n] || {};
+      for (let a = p.armor === undefined ? x.armor : p.armor; a > x.armor; a--) {
+        const c = armorCost(x.armor, a);
+        if (c <= x.credits) { x.credits -= c; x.armor = a; break; }
+      }
+      while (x.kit < Math.min(MAX_KIT, p.kit === undefined ? x.kit : p.kit) && x.credits >= KIT) { x.credits -= KIT; x.kit++; }
+    });
+    want.forEach(([n, w, cost]) => {
+      const d = ps.map((x, i) => [x, i]).filter(([x, i]) => i !== n && x.credits >= cost).sort((a, b) => b[0].credits - a[0].credits)[0];
+      if (d) { d[0].credits -= cost; ps[n].weapon = w; drops.push({ from: d[1], to: n, weapon: w }); }
+      else { // nem com drop: leva a melhor arma que couber
+        const x = ps[n];
+        const best = Object.keys(WEAPONS).filter(k => WEAPONS[k].cost <= x.credits && WEAPONS[k].power > WEAPONS[x.weapon].power).sort((a, b) => WEAPONS[b].power - WEAPONS[a].power)[0];
+        if (best) { x.credits -= WEAPONS[best].cost; x.weapon = best; }
+      }
+    });
+    return drops;
+  }
+
+  function buyMode(m, side) {
+    const s = m.sides[side], foe = m.sides[1 - side];
+    if (isPistol(m)) return 'pistol';
+    const avg = s.ps.reduce((t, x) => t + wealth(x), 0) / 5;
+    if (avg >= FULL_BUY - 150) return 'full';
+    if (m.round === 11 || m.round >= 23 || (foe.score >= 12 && foe.score > s.score)) return 'force'; // não há próximo round para guardar
+    const cap = s.ps.find(x => x.p.igl), calm = cap ? cap.p.attrs.igl : 45;
+    if (avg >= 2300 && rnd() < 0.42 - calm / 300) return 'force'; // IGL pior força mais vezes
+    const spare = avg + nextLoss(s) - FULL_BUY; // quanto dá para gastar e ainda comprar tudo se perder
+    return spare >= 1100 ? 'half' : 'eco';
+  }
+
+  function makePlan(m, side, mode) {
+    const s = m.sides[side];
+    const loss = nextLoss(s);
+    return s.ps.map(x => {
+      const up = w => (WEAPONS[w].power > WEAPONS[x.weapon].power ? w : x.weapon);
+      const has = WEAPONS[x.weapon].power, sniper = x.agent === 'Jett' || x.agent === 'Chamber';
       const rifle = rnd() < 0.62 ? 'vandal' : 'phantom';
       if (mode === 'full') {
-        if (has && WEAPONS[x.weapon].power >= 1.05) { get(x.weapon, 2); return; }
-        const opper = x.agent === 'Jett' || x.agent === 'Chamber';
-        if (opper && get('op', 2)) return;
-        get(rifle, 2) || get('bulldog', 2) || get('spectre', 2) || get('spectre', 1) || get('sheriff', 1);
-      } else if (mode === 'force') {
-        if (has) { get(x.weapon, 2) || get(x.weapon, 1); return; }
-        get(rifle, 1) || get('bulldog', 1) || get('spectre', 2) || get('spectre', 1) || get('sheriff', 1) || get('ghost', 0);
-      } else if (mode === 'half') {
-        if (!has) get('spectre', 1) || get('sheriff', 1) || get('ghost', 0);
-      } else if (mode === 'pistol') {
-        rnd() < 0.45 ? get('classic', 1) : (get('ghost', 0) || get('classic', 0));
-      } else if (!has && x.credits > 2400 && rnd() < 0.5) get('sheriff', 0); // eco
+        if (has >= 1.05) return { weapon: x.weapon, armor: 2, kit: 2 };
+        if (sniper && x.credits >= WEAPONS.op.cost + 1000) return { weapon: 'op', armor: 2, kit: 2 };
+        const left = x.credits - 2900;
+        return { weapon: rifle, armor: left >= 1000 ? 2 : left >= 400 ? 1 : left < 0 && x.credits < 1000 ? 1 : 2, kit: 2 };
+      }
+      if (mode === 'force') {
+        if (has >= 0.84) return { weapon: x.weapon, armor: 2, kit: 2 };
+        const c = x.credits;
+        const w = c >= 3300 ? rifle : c >= 2850 ? 'outlaw' : c >= 2450 ? 'bulldog' : c >= 2000 ? 'spectre' : c >= 1500 ? 'stinger' : c >= 1200 ? 'sheriff' : 'ghost';
+        return { weapon: up(w), armor: 1, kit: c >= 2600 ? 2 : 1 };
+      }
+      if (mode === 'half') {
+        const c = Math.min(x.credits, x.credits + loss - FULL_BUY + WEAPONS[x.weapon].cost);
+        const w = c >= 2000 ? 'spectre' : c >= 1500 ? (sniper ? 'marshal' : 'stinger') : c >= 1200 ? 'sheriff' : c >= 500 ? 'ghost' : 'classic';
+        return { weapon: up(w), armor: c - WEAPONS[w].cost >= 400 ? 1 : 0, kit: c - WEAPONS[w].cost >= 600 ? 1 : 0 };
+      }
+      if (mode === 'pistol') {
+        const r = rnd();
+        return r < 0.4 ? { weapon: 'classic', armor: 1, kit: 2 } : r < 0.8 ? { weapon: 'ghost', armor: 0, kit: 1 } : r < 0.92 ? { weapon: 'frenzy', armor: 0, kit: 1 } : { weapon: 'sheriff', armor: 0, kit: 0 };
+      }
+      const spare = x.credits + loss - FULL_BUY; // eco: só o que não atrapalha a compra seguinte
+      return { weapon: up(spare >= 800 ? 'sheriff' : spare >= 500 ? 'ghost' : 'classic'), armor: x.armor, kit: x.kit };
     });
-    return mode;
   }
+
+  /* sugestão de compra para a tela do técnico, sem mexer na partida */
+  const suggestBuy = (m, side, policy) => { const mode = policy && policy !== 'auto' ? policy : buyMode(m, side); return { mode, plan: makePlan(m, side, mode) }; };
+  function previewBuy(m, side, plan) {
+    const ps = m.sides[side].ps.map(gear);
+    return { drops: applyPlan(ps, plan), ps, ifLoss: ps.map(x => Math.min(9000, x.credits + nextLoss(m.sides[side]))), ifWin: ps.map(x => Math.min(9000, x.credits + 3000)) };
+  }
+  const labelOf = value => (value >= 3600 ? 'full' : value >= 2300 ? 'force' : value >= 900 ? 'half' : 'eco');
+
+  function buy(m, side, order) {
+    const o = order || {}, s = m.sides[side];
+    let { mode, plan } = suggestBuy(m, side, isPistol(m) ? 'pistol' : o.buy);
+    if (o.plan) plan = o.plan;
+    const drops = applyPlan(s.ps, plan);
+    const value = s.ps.reduce((t, x) => t + gearValue(x), 0) / 5;
+    if (o.plan && !isPistol(m)) mode = labelOf(value);
+    return { mode, value: Math.round(value), drops };
+  }
+  function resetEconomy(m, credits) { m.sides.forEach(s => { s.lossStreak = 0; s.ps.forEach(x => { x.credits = credits; x.weapon = 'classic'; x.armor = 0; x.kit = 0; }); }); }
 
   const aliveOf = (R, side) => R.units.filter(u => u.side === side && u.hp);
 
@@ -184,36 +249,36 @@
   function playRound(m, orders, wantFrames) {
     if (m.over) return null;
     const map = m.map, atk = m.attacker, def = 1 - atk;
-    if (m.round === 12) m.sides.forEach(s => { s.lossStreak = 0; });
-    const modes = [0, 1].map(i => buy(m, i, orders && orders[i] && orders[i].buy));
+    const buys = [0, 1].map(i => buy(m, i, orders && orders[i]));
+    const modes = buys.map(b => b.mode);
     const own = i => orders && orders[i] && orders[i].tactic ? orders[i] : null;
     const aO = Object.assign({}, own(atk) || aiAttack(m, atk, modes[atk]));
     const dO = Object.assign({}, own(def) || aiDefense(m, def));
     if (!map.sites.includes(aO.site)) aO.site = pick(map.sites);
     if (!map.sites.includes(dO.site)) dO.site = pick(map.sites);
 
-    const loadout = m.sides.map(s => s.ps.map(x => ({ w: x.weapon, armor: x.armor, k: x.k, d: x.d, a: x.a, credits: x.credits })));
+    const loadout = m.sides.map(s => s.ps.map(x => ({ w: x.weapon, armor: x.armor, kit: x.kit, k: x.k, d: x.d, a: x.a, credits: x.credits })));
     const events = [], frames = [], kills = [];
     const units = [];
     const R = { units, events };
     [atk, def].forEach(si => m.sides[si].ps.forEach((x, n) => {
       const ultReady = x.ult >= x.ultCost;
       if (ultReady) x.ult = 0;
-      const eco = x.weapon === 'classic' || WEAPONS[x.weapon].power < 0.8;
       units.push({
         x, side: si, n, hp: 1, node: si === atk ? 'a' : 'd', route: [], prog: 0, wait: 0, kills: 0, touched: false, traded: false,
-        util: (eco && !isPistol(m) ? 1 : 2) + (modes[si] === 'full' ? 1 : 0), ultOn: ultReady
+        util: 1 + x.kit, ultOn: ultReady, saving: false // uma habilidade é gratuita por round
       });
     }));
     const attackers = units.slice(0, 5), defenders = units.slice(5);
     const say = (t, type, text, extra) => events.push(Object.assign({ t, type, text }, extra));
+    buys.forEach((b, si) => b.drops.forEach(d => say(0, 'econ', `${m.sides[si].ps[d.from].p.nick} comprou ${WEAPONS[d.weapon].name} para ${m.sides[si].ps[d.to].p.nick}`, { side: si })));
     attackers.concat(defenders).forEach(u => { if (u.ultOn) say(0, 'ult', `${u.x.p.nick} está com a ultimate pronta (${u.x.agent})`, { side: u.side }); });
 
     /* quem carrega a spike */
     const carrierOrder = [...attackers].sort((a, b) => (agentRole(a.x.agent) === 'D') - (agentRole(b.x.agent) === 'D'));
     let carrier = carrierOrder[0];
 
-    const goto = (u, node, wait) => { u.route = path(map, u.node, node); u.goal = node; u.wait = wait || 0; u.prog = 0; };
+    const goto = (u, node, wait) => { if (u.saving && node !== (u.side === atk ? 'a' : 'd')) return; u.route = path(map, u.node, node); u.goal = node; u.wait = wait || 0; u.prog = 0; };
     const lanes = map.adj[aO.site].filter(n => n !== 'd' && map.adj[n].length > 0);
     const otherSite = pick(map.sites.filter(s => s !== aO.site));
     let hitTime = { default: ri(38, 55), exec: ri(22, 32), rush: ri(2, 5), split: ri(26, 36), fake: ri(34, 46), lurk: ri(26, 40) }[aO.tactic];
@@ -263,8 +328,8 @@
       v -= Math.max(0, (u.x.p.fatigue || 0) - 40) / 12;
       v += (u.x.p.form || 0) * 0.6 + ((u.x.p.morale || 70) - 70) / 15;
       const alive = aliveOf(R, u.side).length, foes = aliveOf(R, 1 - u.side).length;
-      if (alive === 1 && foes > 1) v += (a.clutch - 72) / 3;
-      let pw = Math.exp(v / 55) * w.power;
+      if (alive === 1 && foes > 1) v += (a.clutch - 72) / 3 + (m.sides[u.side].team.clutch || 0);
+      let pw = Math.exp(v / 55) * Math.pow(w.power, 1.25);
       pw *= u.x.armor === 2 ? 1.22 : u.x.armor === 1 ? 1.12 : 1;
       if (ctx.holding) pw *= 1.14;
       if (ctx.util) pw *= 1.28;
@@ -310,6 +375,24 @@
       if (la.length === 1 && aliveOf(R, w.side).length >= 2 && !clutcher) { clutcher = la[0]; say(t, 'clutch', `${la[0].x.p.nick} está sozinho: 1v${aliveOf(R, w.side).length}`, { side: l.side }); }
     }
 
+    /* desistir do round para guardar a arma: só vale com arma cara, em desvantagem e sem dinheiro para repor */
+    const saveRule = si => (orders && orders[si] && orders[si].save) || 'auto';
+    const canSave = m.round !== 11 && m.round < 23;
+    function trySave(si, foes, late) {
+      if (!canSave || saveRule(si) === 'never' || m.sides[1 - si].score >= 12) return;
+      const left = aliveOf(R, si).filter(u => !u.saving);
+      const all = aliveOf(R, si).length;
+      if (!left.length || foes - all < 2 && !(late && foes > all)) return;
+      left.forEach(u => {
+        if (WEAPONS[u.x.weapon].cost < 2000) return;
+        const poor = u.x.credits + nextLoss(m.sides[si]) < FULL_BUY;
+        if (rnd() < (saveRule(si) === 'always' ? 1 : poor ? 0.55 : 0.12)) {
+          u.saving = true; goto(u, si === atk ? 'a' : 'd', 0);
+          say(t, 'econ', `${u.x.p.nick} desiste do round para guardar a ${WEAPONS[u.x.weapon].name}`, { side: si });
+        }
+      });
+    }
+
     const snapshot = () => frames.push({
       t, planted: planted && planted.site, spike: planted ? planted.site : spikeLoose,
       u: units.map(u => ({ side: u.side, hp: u.hp, node: u.node, next: u.route[0], prog: u.prog, carry: u === carrier, plant: (u === carrier && plantProg > 0) }))
@@ -344,6 +427,9 @@
           aliveOf(R, def).filter(u => u.anchor !== target).forEach((u, i) => { if (i < 2) goto(u, target, ri(1, 6)); });
         }
       }
+      if (planted && t - planted.at === 6) trySave(def, aliveOf(R, atk).length, false);
+      if (planted && t - planted.at === 30) trySave(def, aliveOf(R, atk).length, true);
+      if (!planted && t === 80) trySave(atk, aliveOf(R, def).length, true);
       /* movimento: ~3s por trecho */
       units.forEach(u => {
         if (!u.hp) return;
@@ -433,13 +519,13 @@
     });
     W.score++; W.halfScore[m.round < 12 ? 0 : 1]++;
     L.lossStreak++; W.lossStreak = 0;
-    const lossPay = [1900, 1900, 2400, 2900][Math.min(3, L.lossStreak)];
     units.forEach(u => {
       const x = u.x;
       if (u.side === winner) x.credits += 3000;
-      else x.credits += (u.side === atk && u.hp && !planted) || (u.side === def && u.hp && how === 'boom') ? 1000 : lossPay;
+      else x.credits += (u.side === atk && u.hp && !planted) || (u.side === def && u.hp && how === 'boom') ? 1000 : lossPay(L.lossStreak);
       if (u.side === atk && planted) x.credits += 300;
       x.credits = Math.min(9000, x.credits);
+      x.kit = Math.max(0, Math.min(x.kit, u.util)); // carga comprada que sobrou
       if (!u.hp) { x.weapon = 'classic'; x.armor = 0; } else x.armor = Math.min(x.armor, 1) || 0;
     });
     m.sides[atk].history.push({ atk: aO.tactic, site: target });
@@ -448,9 +534,10 @@
 
     const result = {
       round: m.round + 1, winner, how, atk, events, frames, modes, loadout,
-      tactics: { atk: aO.tactic, def: dO.tactic, site: target }, seconds: t
+      tactics: { atk: aO.tactic, def: dO.tactic, site: target }, seconds: t,
+      value: buys.map(b => b.value), saved: [0, 1].map(si => units.filter(u => u.side === si && u.hp && u.saving).length)
     };
-    m.log.push({ winner, how, atk });
+    m.log.push({ winner, how, atk, modes, value: result.value, score: [m.sides[0].score, m.sides[1].score] });
     m.round++;
     result.score = [m.sides[0].score, m.sides[1].score];
 
@@ -458,15 +545,15 @@
     if ((Math.max(s0, s1) >= 13 && Math.abs(s0 - s1) >= 2) || m.round >= 36) {
       m.over = true; m.winner = s0 > s1 ? 0 : s1 > s0 ? 1 : (rnd() < 0.5 ? 0 : 1);
       if (s0 === s1) m.sides[m.winner].score++;
-    } else if (m.round === 12) m.attacker = 1 - m.attacker;
-    else if (m.round >= 24) m.attacker = 1 - m.attacker;
+    } else if (m.round === 12) { m.attacker = 1 - m.attacker; resetEconomy(m, 800); }
+    else if (m.round >= 24) { m.attacker = 1 - m.attacker; resetEconomy(m, 5000); }
     return result;
   }
 
   function timeout(m, side) {
     const s = m.sides[side];
     if (s.timeouts <= 0 || m.over) return false;
-    s.timeouts--; s.lossStreak = Math.min(s.lossStreak, 1);
+    s.timeouts--;
     s.boost = 1.5 + (s.team.coach || 60) / 30;
     return true;
   }
@@ -480,6 +567,13 @@
       const rating = 0.35 + (x.k / rounds) * 0.55 - (x.d / rounds) * 0.3 + (x.a / rounds) * 0.2 + (x.fk - x.fd) / rounds * 0.35 + (x.kastR / rounds) * 0.55 + x.clutches * 0.012;
       return { id: x.p.id, nick: x.p.nick, agent: x.agent, k: x.k, d: x.d, a: x.a, fk: x.fk, fd: x.fd, clutches: x.clutches, plants: x.plants, defuses: x.defuses, acs: Math.round(acs), rating: clamp(rating, 0.1, 2.5) };
     }).sort((a, b) => b.acs - a.acs);
+  }
+
+  /* rounds vencidos por tipo de compra */
+  function econStats(m, side) {
+    const out = {};
+    m.log.forEach(l => { const k = l.modes[side]; out[k] = out[k] || { n: 0, w: 0 }; out[k].n++; if (l.winner === side) out[k].w++; });
+    return out;
   }
 
   /* ---------- série ---------- */
@@ -511,5 +605,5 @@
     return pool.map(id => [id, v(id)]).sort((a, b) => (type === 'p' ? b[1] - a[1] : a[1] - b[1]))[0][0];
   }
 
-  G.Engine = { rnd, setSeed, ri, pick, wpick, clamp, mapById, path, ATK_TACTICS, DEF_TACTICS, agentRole, autoComp, compInfo, createMatch, playRound, finishMatch, timeout, playerStats, autoVeto, autoChoice, vetoSeq, poolIds };
+  G.Engine = { rnd, setSeed, ri, pick, wpick, clamp, mapById, path, ATK_TACTICS, DEF_TACTICS, agentRole, autoComp, compInfo, createMatch, playRound, finishMatch, timeout, playerStats, autoVeto, autoChoice, vetoSeq, poolIds, suggestBuy, previewBuy, nextLoss, gearValue, econStats };
 })(typeof window !== 'undefined' ? window : globalThis);

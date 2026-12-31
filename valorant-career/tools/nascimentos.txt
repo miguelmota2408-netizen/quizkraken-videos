@@ -1,0 +1,14 @@
+# nick data-de-nascimento (AAAA-MM-DD; só o ano quando a fonte não dá o dia). Coletado por busca em 31/12/2026.
+gobera 2001-05-09
+saadhak 1997-03-08
+keznit 2001-08-14
+v1c 2004-12-31
+Cryocells 2002-12-22
+OXY 2005-04-30
+FireBallOps 2001-08-19
+dgzin 2000-07-06
+supamen 1997-07-16
+Paincakes 2002
+Demon1 2002-09-07
+Rossy 2003-04-28
+nightz 2008-07-13

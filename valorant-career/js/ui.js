@@ -20,8 +20,8 @@
     try { localStorage.setItem(SAVE, JSON.stringify(UI.st)); }
     catch (e) { toast('Não foi possível salvar neste navegador. Use "Copiar save".'); }
   }
-  /* saves antigos não têm domínio dos mapas novos */
-  const upgrade = st => { if (st && st.teams) Object.values(st.teams).forEach(t => MAPS.forEach(m => { if (t.mapProf && t.mapProf[m.id] == null) t.mapProf[m.id] = 55; })); return st; };
+  /* saves da versão 1 têm outro calendário e não servem mais */
+  const upgrade = st => { if (!st || st.v !== 2) return null; if (st.teams) Object.values(st.teams).forEach(t => MAPS.forEach(m => { if (t.mapProf && t.mapProf[m.id] == null) t.mapProf[m.id] = 55; })); return st; };
   const readSave = () => { try { return upgrade(JSON.parse(localStorage.getItem(SAVE))); } catch (e) { return null; } };
   Object.assign(UI, { esc, money, badge, toast, save });
 
@@ -57,19 +57,20 @@
         ${s ? `<button class="primary" data-do="continue">Continuar · ${esc(s.teams[s.userTeam].name)} ${s.year}</button>` : ''}
         <button class="${s ? '' : 'primary'}" data-do="newPick">Assumir um time</button>
         <button data-do="newCreate">Criar time do zero</button>
+        <button data-do="tutorial">Tutorial rápido</button>
         <button data-do="import">Importar save</button>
         <button data-do="images">Imagens do jogo</button>
         <div id="imp" class="panel" hidden><input type="file" accept=".json" data-change="importFile" aria-label="Arquivo de save">
           <textarea id="impText" rows="3" placeholder="ou cole aqui o texto do save" aria-label="Texto do save"></textarea><button class="sm" data-do="importText">Carregar texto</button></div>
       </div>
-      <p class="small">Projeto de fã, não oficial e sem vínculo com a Riot Games. Notas, salários e valores são estimativas do jogo.</p>
+      <p class="small">Projeto de fã, não oficial, sem vínculo nem aprovação da Riot Games. VALORANT, mapas e agentes pertencem à Riot Games. Notas, salários e valores são estimativas do jogo.</p>
     </div>`;
   }
   A.continue = () => { UI.st = readSave(); UI.tab = 'central'; go('game'); };
   const load = text => {
     try {
       const st = upgrade(JSON.parse(text));
-      if (!st.teams || !st.players || !st.userTeam || !st.teams[st.userTeam]) throw 0;
+      if (!st || !st.teams || !st.players || !st.userTeam || !st.teams[st.userTeam]) throw 0;
       UI.st = st; save(); UI.tab = 'central'; go('game');
     } catch (e) { toast('Save inválido.'); }
   };
@@ -101,8 +102,9 @@
         <span class="small">${C.starters(st, t.id).map(p => esc(p.nick)).join(' · ')}</span></span></button>`).join('')}</div>
     </div>`;
   }
+  A.cLeague = v => { UI.draft.lg = v; };
   A.home = () => go('title');
-  A.pickRegion = r => { UI.draft.region = r; render(); };
+  A.pickRegion = r => { UI.draft.region = r; UI.draft.lg = null; render(); };
   A.coachName = v => { UI.draft.coach = v; };
   A.take = id => { const d = UI.draft; C.takeTeam(d.st, id, d.coach, d.diff); UI.st = d.st; save(); UI.tab = 'central'; go('game'); };
 
@@ -130,6 +132,7 @@
               <input maxlength="20" placeholder="Seu nome (coach)" value="${esc(d.coach)}" data-change="coachName" aria-label="Nome do coach">
             </div></div>
           <div class="row" style="margin-top:12px">${Object.entries(REGIONS).map(([k, v]) => `<button class="sm ${d.region === k ? 'on' : ''}" data-do="pickRegion" data-arg="${k}">${v}</button>`).join('')}</div>
+          <div class="row" style="margin-top:12px"><label class="cond" for="clg">Liga Challengers</label><select id="clg" data-change="cLeague">${C.REGION_LEAGUES[d.region].map(k => `<option value="${k}" ${(d.lg || C.HOME_LEAGUE[d.region]) === k ? 'selected' : ''}>${C.LEAGUES[k]}</option>`).join('')}</select></div>
         </div>
         <div class="panel"><h3>Elenco inicial (${d.picks.length}/5)</h3>
           ${d.picks.map(id => { const p = st.players[id]; return `<div class="row between"><span><span class="ovr">${C.ovr(p)}</span> ${esc(p.nick)} <span class="tag">${ROLES[p.role]}</span></span><span>${money(p.salary)}/ano <button class="sm" data-do="unpick" data-arg="${id}">Tirar</button></span></div>`; }).join('') || '<p class="muted">Escolha cinco jogadores na lista abaixo. O ideal é ter pelo menos um de cada função.</p>'}
@@ -141,7 +144,7 @@
       <div class="panel" style="margin-top:16px"><div class="row between"><h3>Jogadores sem time</h3>
         <div class="row">${[['all', 'Todos'], ...Object.entries(ROLES)].map(([k, v]) => `<button class="sm ${d.role === k ? 'on' : ''}" data-do="cRole" data-arg="${k}">${v}</button>`).join('')}</div></div>
         <div class="scroll"><table><tr><th>Nota</th><th>Jogador</th><th>Função</th><th>Idade</th><th>Potencial</th><th>Valor</th><th>Salário/ano</th><th></th></tr>
-        ${list.map(p => { const o = C.ovr(p), sel = d.picks.includes(p.id); return `<tr class="${sel ? 'me' : ''}"><td class="ovr">${o}</td><td>${nickCell(p)}</td><td>${ROLES[p.role]}</td><td>${p.age}</td><td>${stars(p)}</td><td class="gold">${money(C.value(p))}</td><td>${money(p.salary)}</td>
+        ${list.map(p => { const o = C.ovr(p), sel = d.picks.includes(p.id); return `<tr class="${sel ? 'me' : ''}"><td class="ovr">${o}</td><td>${nickCell(p)}</td><td>${ROLES[p.role]}</td><td>${age(p)}</td><td>${stars(p)}</td><td class="gold">${money(C.value(p))}</td><td>${money(p.salary)}</td>
           <td>${o > limit ? '<span class="small muted">exige time maior</span>' : `<button class="sm" data-do="${sel ? 'unpick' : 'pick'}" data-arg="${p.id}" ${!sel && d.picks.length >= 5 ? 'disabled' : ''}>${sel ? 'Tirar' : 'Contratar'}</button>`}</td></tr>`; }).join('')}
         </table></div></div>
     </div>`;
@@ -166,23 +169,25 @@
   const flag = p => p.flag && p.flag !== 'un' ? `<span class="tag">${esc(p.flag.toUpperCase())}</span>` : '';
   const nickCell = p => `<b>${esc(p.nick)}</b> ${flag(p)}${p.real ? '' : ' <span class="tag">fictício</span>'}`;
   /* no Extremo, a nota de quem não é do seu time é só uma estimativa de olheiro */
+  const age = p => (p.ageEst ? `<span title="idade estimada">~${p.age}</span>` : p.age);
   const scouting = p => !!(UI.st && C.diff(UI.st).real && !C.user(UI.st).roster.includes(p.id));
-  const rate = p => { if (!scouting(p)) return C.ovr(p); const low = C.ovr(p) - 1 - (+p.id.slice(1) % 4); return `${low}–${low + 5}`; };
+  const rate = p => { if (!scouting(p)) return C.ovr(p); const lvl = C.staffLvl(UI.st, 'scout'); if (lvl >= 5) return C.ovr(p); const w = 5 - lvl, low = C.ovr(p) - (+p.id.slice(1) % (w + 1)); return `${low}–${low + w}`; };
+  const hidden = () => !!(UI.st && C.diff(UI.st).real) && C.staffLvl(UI.st, 'scout') < 2;
   const past = p => p.stats ? `${p.stats[0].toFixed(2)} <span class="small muted">/ ${p.stats[1]}</span>` : '<span class="muted">–</span>';
   const force = id => { const s = C.strength(UI.st, id); return C.diff(UI.st).real && id !== UI.st.userTeam ? '~' + Math.round(s / 3) * 3 : s.toFixed(1); };
   Object.assign(UI, { rate, force });
 
   /* ---------- jogo ---------- */
-  const TABS = [['central', 'Central'], ['elenco', 'Elenco'], ['mercado', 'Mercado'], ['treino', 'Treino'], ['torneio', 'Torneio'], ['circuito', 'Circuito'], ['taticas', 'Táticas'], ['historia', 'Histórico']];
+  const TABS = [['central', 'Central'], ['elenco', 'Elenco'], ['mercado', 'Mercado'], ['treino', 'Treino'], ['comissao', 'Comissão'], ['torneio', 'Torneio'], ['circuito', 'Circuito'], ['taticas', 'Táticas'], ['historia', 'Histórico']];
   function renderGame() {
     const st = UI.st, t = C.user(st);
-    const views = { central, elenco, mercado, treino, torneio, circuito, taticas, historia };
+    const views = { central, elenco, mercado, treino, comissao, torneio, circuito, taticas, historia };
     app.innerHTML = `<header>${badge(t)}<div><div class="name">${esc(t.name)}</div><div class="small muted">${esc(st.coach)} · ${REGIONS[t.region]} · ${st.year} · ${C.diff(st).name}</div></div>
       <div class="stat"><b class="${st.money < 0 ? 'red' : 'teal'}">${money(st.money)}</b><span>caixa</span></div>
       <div class="stat"><b>${C.strength(st, t.id).toFixed(1)}</b><span>força</span></div>
       <div class="stat"><b>${t.points}</b><span>pontos VCT</span></div>
       <div class="stat"><b class="gold">${money(C.squadValue(st, t.id))}</b><span>valor do elenco</span></div>
-      <nav>${TABS.map(([k, v]) => `<button class="${UI.tab === k ? 'on' : ''}" data-do="tab" data-arg="${k}">${v}</button>`).join('')}<button data-do="images">Imagens</button><button data-do="quit">Sair</button></nav></header>
+      <nav>${TABS.map(([k, v]) => `<button class="${UI.tab === k ? 'on' : ''}" data-do="tab" data-arg="${k}">${v}</button>`).join('')}<button data-do="tutorial">Ajuda</button><button data-do="images">Imagens</button><button data-do="quit">Sair</button></nav></header>
       <div class="wrap">${views[UI.tab]()}</div>`;
   }
   A.tab = k => { UI.tab = k; render(); window.scrollTo(0, 0); };
@@ -220,7 +225,7 @@
           <div class="row" style="justify-content:center;margin-top:14px"><button class="primary" data-do="startMatch">Jogar como técnico</button><button data-do="quickMatch">Simular resultado</button></div>`;
       }
     }
-    return `${timeline}<div class="grid g2"><div class="panel">${main}</div>
+    return `${UI.tutorialHint()}${timeline}<div class="grid g2"><div class="panel">${main}</div>
       <div class="panel"><h3>Diretoria</h3><p>Objetivo da temporada: <b>${st.goal.text}</b> ${st.goal.done ? '<span class="teal">✔</span>' : ''}</p>
         <p class="small muted" style="margin:8px 0 3px">Confiança ${st.confidence}/100</p><div style="height:8px;background:var(--bg)"><div style="height:8px;width:${st.confidence}%;background:${st.confidence < 30 ? 'var(--red)' : 'var(--teal)'}"></div></div>
         ${st.record ? `<p style="margin-top:10px">Cartel: ${st.record.w}V ${st.record.l}D</p>` : ''}
@@ -239,7 +244,7 @@
     const st = UI.st, r = C.advance(st);
     if (r.type !== 'match') return render();
     const m = r.match, ta = C.engineTeam(st, m.a), tb = C.engineTeam(st, m.b);
-    const veto = E.autoVeto(m.bo, [st.teams[m.a].mapProf, st.teams[m.b].mapProf]);
+    const veto = E.autoVeto(m.bo, [st.teams[m.a].mapProf, st.teams[m.b].mapProf], st.pool);
     const score = [0, 0], out = [];
     for (const id of veto.maps) {
       const g = E.finishMatch(E.createMatch(ta, tb, id));
@@ -259,7 +264,7 @@
     return `<h2>Elenco</h2><div class="panel scroll"><table>
       <tr><th></th><th>Nota</th><th>Jogador</th><th>Função</th><th>Id.</th><th title="Mira · Utilitários · Leitura · Clutch">Mir·Uti·Lei·Clu</th><th>Moral</th><th>Forma</th><th>Rating</th>${C.diff(st).real ? '<th>Cansaço</th>' : ''}<th>2026 R/ACS</th><th>Valor</th><th>Salário</th><th>Contr.</th><th>Ações</th></tr>
       ${ps.map((p, i) => `<tr class="${i < 5 ? 'me' : ''}"><td class="cond">${i < 5 ? 'Titular' : 'Reserva'}</td><td class="ovr">${C.ovr(p)}</td><td>${nickCell(p)} ${p.igl ? '<span class="tag">IGL</span>' : ''} ${stars(p)}<div class="small muted">${p.pool.join(', ')}</div></td>
-        <td>${ROLES[p.role]}</td><td>${p.age}</td><td>${p.attrs.aim}·${p.attrs.util}·${p.attrs.sense}·${p.attrs.clutch}</td><td>${Math.round(p.morale)}</td>
+        <td>${ROLES[p.role]}</td><td>${age(p)}</td><td>${p.attrs.aim}·${p.attrs.util}·${p.attrs.sense}·${p.attrs.clutch}</td><td>${Math.round(p.morale)}</td>
         <td class="${p.form > 0.5 ? 'teal' : p.form < -0.5 ? 'red' : ''}">${p.form > 0.5 ? '▲' : p.form < -0.5 ? '▼' : '–'}</td><td>${p.career.maps ? (p.career.ratingSum / p.career.maps).toFixed(2) : '–'}</td>${C.diff(st).real ? `<td class="${p.fatigue > 40 ? 'red' : ''}">${Math.round(p.fatigue || 0)}</td>` : ''}<td>${past(p)}</td><td class="gold">${money(C.value(p))}</td><td>${money(p.salary)}</td><td>${p.contract}a</td>
         <td class="acts">${i >= 5 ? `<select data-change="promote" data-arg="${i}" aria-label="Promover ${esc(p.nick)}"><option value="">Titular no lugar de…</option>${ps.slice(0, 5).map((q, j) => `<option value="${i},${j}">${esc(q.nick)}</option>`).join('')}</select>` : ''}
           <button class="sm" data-do="igl" data-arg="${p.id}" ${p.igl ? 'disabled' : ''}>IGL</button> <button class="sm" data-do="renew" data-arg="${p.id}">Renovar</button> <button class="sm" data-do="release" data-arg="${p.id}">Dispensar</button> <button class="sm" data-do="sell" data-arg="${p.id}" ${windowOpen(st) ? '' : 'disabled'} title="Proposta: ${money(C.offer(st, p.id))}">Vender ${money(C.offer(st, p.id))}</button></td></tr>`).join('')}
@@ -291,12 +296,12 @@
     const st = UI.st, f = UI.filter, open = windowOpen(st);
     let list = (f.src === 'free' ? st.free : Object.values(st.teams).filter(t => t.id !== st.userTeam).flatMap(t => t.roster)).map(id => st.players[id]);
     list = list.filter(p => (f.role === 'all' || p.role === f.role) && p.nick.toLowerCase().includes(f.q.toLowerCase())).sort((a, b) => C.ovr(b) - C.ovr(a)).slice(0, 80);
-    return `<h2>Mercado</h2>${open ? '' : '<p class="red">A janela está fechada. Ela abre antes do Kickoff, antes de cada Open e na offseason.</p>'}
+    return `<h2>Mercado</h2>${open ? '' : '<p class="red">A janela está fechada. Ela abre antes do Kickoff, antes de algumas classificatórias e ligas, e na offseason.</p>'}
       <div class="row" style="margin:10px 0">${[['free', 'Sem time'], ['clubs', 'De outros times']].map(([k, v]) => `<button class="sm ${f.src === k ? 'on' : ''}" data-do="mSrc" data-arg="${k}">${v}</button>`).join('')}
         <select data-change="mRole" aria-label="Função"><option value="all">Todas as funções</option>${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${f.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
         <input placeholder="Buscar nick" value="${esc(f.q)}" data-change="mQ" aria-label="Buscar"></div>
       <div class="panel scroll"><table><tr><th>Nota</th><th>Jogador</th><th>Função</th><th>Id.</th><th>Potencial</th><th>Time</th><th>2026 R/ACS</th><th>Valor</th><th>Salário</th><th>Multa</th><th></th></tr>
-      ${list.map(p => { const t = C.teamOf(st, p.id); return `<tr><td class="ovr">${rate(p)}</td><td>${nickCell(p)}</td><td>${ROLES[p.role]}</td><td>${p.age}</td><td>${C.diff(st).real ? '<span class="muted">?</span>' : stars(p)}</td><td>${t ? nameCell(st, t.id) : '<span class="muted">Livre</span>'}</td><td>${past(p)}</td><td class="gold">${money(C.value(p))}</td><td>${money(p.salary)}</td><td>${t ? money(C.buyout(st, p)) : '–'}</td><td><button class="sm" data-do="sign" data-arg="${p.id}" ${open ? '' : 'disabled'}>Contratar</button></td></tr>`; }).join('')}
+      ${list.map(p => { const t = C.teamOf(st, p.id); return `<tr><td class="ovr">${rate(p)}</td><td>${nickCell(p)}</td><td>${ROLES[p.role]}</td><td>${age(p)}</td><td>${hidden() ? '<span class="muted" title="Um olheiro de nível 2 revela">?</span>' : stars(p)}</td><td>${t ? nameCell(st, t.id) : '<span class="muted">Livre</span>'}</td><td>${past(p)}</td><td class="gold">${money(C.value(p))}</td><td>${money(p.salary)}</td><td>${t ? money(C.buyout(st, p)) : '–'}</td><td><button class="sm" data-do="sign" data-arg="${p.id}" ${open ? '' : 'disabled'}>Contratar</button></td></tr>`; }).join('')}
       </table></div>`;
   }
   A.mSrc = v => { UI.filter.src = v; render(); };
@@ -319,6 +324,18 @@
   }
   A.train = k => { const s = document.getElementById('tmap'); toast(C.train(UI.st, k, s && s.value)); save(); render(); };
 
+  /* ---------- comissão ---------- */
+  const lvl = n => `<span class="gold">${'◆'.repeat(n)}${'◇'.repeat(5 - n)}</span>`;
+  function comissao() {
+    const st = UI.st;
+    return `<h2>Comissão técnica</h2><p class="muted">Folha anual da comissão: <b>${money(C.staffPayroll(st))}</b>, paga junto com os salários. Contratar custa 25% do salário na hora; dispensar, a mesma multa. As pessoas são fictícias e novos candidatos aparecem a cada temporada.</p>
+      <div class="grid g2" style="margin-top:12px">${Object.entries(C.STAFF).map(([role, info]) => { const x = st.staff[role]; return `<div class="panel scroll"><h3>${info.name}</h3><p class="small muted" style="margin-bottom:10px">${info.desc}</p>
+        ${x ? `<div class="row between"><span><b>${esc(x.name)}</b> ${lvl(x.lvl)} · ${money(x.salary)}/ano</span><button class="sm" data-do="fireStaff" data-arg="${role}">Dispensar</button></div>` : '<p class="red">Cargo vago</p>'}
+        <table style="margin-top:10px"><tr><th>Candidato</th><th>Nível</th><th>Salário/ano</th><th></th></tr>${st.staffPool.filter(y => y.role === role).sort((a, b) => a.lvl - b.lvl).map(y => `<tr><td>${esc(y.name)}</td><td>${lvl(y.lvl)}</td><td>${money(y.salary)}</td><td><button class="sm" data-do="hireStaff" data-arg="${y.id}">Contratar</button></td></tr>`).join('')}</table></div>`; }).join('')}</div>`;
+  }
+  A.hireStaff = id => act(C.hireStaff)(id);
+  A.fireStaff = (role, btn) => { if (armed(btn, 'Multa 25%. Confirmar?')) act(C.fireStaff)(role); };
+
   /* ---------- torneio / circuito ---------- */
   function torneio() {
     const st = UI.st, stage = st.stage;
@@ -334,14 +351,19 @@
   }
   function circuito() {
     const st = UI.st;
-    return `<h2>Circuito</h2><p class="muted">Os 4 times com mais pontos de cada região vão ao Champions. A pontuação é uma regra do jogo.</p><div class="grid g2" style="margin-top:12px">
-      ${Object.entries(REGIONS).map(([r, name]) => `<div class="panel scroll"><h3>${name}</h3><table><tr><th>#</th><th>Time</th><th>Força</th><th>Pts</th></tr>${C.byPoints(st, C.regionTeams(st, r)).map((id, i) => `<tr class="${id === st.userTeam ? 'me' : ''}"><td>${i + 1}</td><td title="${esc(C.starters(st, id).map(p => p.nick).join(', '))}">${nameCell(st, id)}</td><td>${force(id)}</td><td>${st.teams[id].points}</td></tr>`).join('')}</table></div>`).join('')}</div>`;
+    const cities = p => (C.CITY[p.key] ? Object.values(C.CITY[p.key]).join(', ') : p.tier2 ? 'Ligas de 13 regiões' : C.isOpen(p.key) ? 'Online, nas quatro regiões' : p.key === 'ewc' ? 'Mundial · datas de VALORANT não anunciadas' : p.key === 'offseason' ? '' : 'Mundial');
+    const champs = p => { const s = st.season.find(x => x.key === p.key); return s ? s.champs.map(([w, id]) => `<span class="nw"><span class="muted">${esc(w)}:</span> ${nameCell(st, id)}</span>`).join(' · ') : ''; };
+    const lgs = Object.keys(C.LEAGUES);
+    return `<h2>Circuito ${st.year}</h2><div class="panel scroll"><h3>Calendário</h3><table class="cal"><tr><th>Quando</th><th>Competição</th><th>Onde</th><th>Campeões</th></tr>${C.PHASES.map((p, i) => `<tr class="${i === st.phase ? 'me' : ''}"><td>${p.when}</td><td><b>${p.name}</b>${p.tier2 ? ' <span class="tag">tier 2</span>' : ''}</td><td class="small muted">${cities(p)}</td><td class="small">${champs(p)}</td></tr>`).join('')}</table></div>
+      <h3 style="margin-top:22px">Pontos para o Champions</h3><p class="muted">Os 4 times com mais pontos de cada região vão ao Champions. A pontuação é uma regra do jogo.</p><div class="grid g2" style="margin-top:12px">
+      ${Object.entries(REGIONS).map(([r, name]) => `<div class="panel scroll"><h3>${name}</h3><table><tr><th>#</th><th>Time</th><th>Força</th><th>Pts</th></tr>${C.byPoints(st, C.regionTeams(st, r)).map((id, i) => `<tr class="${id === st.userTeam ? 'me' : ''}"><td>${i + 1}</td><td title="${esc(C.starters(st, id).map(p => p.nick).join(', '))}">${nameCell(st, id)}</td><td>${force(id)}</td><td>${st.teams[id].points}</td></tr>`).join('')}</table></div>`).join('')}</div>
+      <h3 style="margin-top:22px">Ligas Challengers</h3><div class="grid g3">${lgs.map(lg => `<div class="panel"><h3>${C.LEAGUE_NAMES[lg]}</h3><p class="small">${C.leagueTeams(st, lg).map(id => nameCell(st, id)).join('<br>')}</p></div>`).join('')}</div>`;
   }
   function taticas() {
     const card = (t) => `<div class="panel"><h3>${t.name}</h3><p>${t.desc}</p></div>`;
     return `<h2>Manual tático</h2><h3>Ataque</h3><div class="grid g3">${Object.values(E.ATK_TACTICS).map(card).join('')}</div>
       <h3 style="margin-top:18px">Defesa</h3><div class="grid g3">${Object.values(E.DEF_TACTICS).map(card).join('')}</div>
-      <h3 style="margin-top:18px">Economia</h3><div class="panel"><p>Vitória: $3.000. Derrotas seguidas: $1.900 e depois $2.400 ou $2.900. Abate: $200. Plant: $300 para cada atacante. Máximo $9.000.<br><b>Full</b> compra rifle e colete; <b>Força</b> gasta o que tiver; <b>Meia</b> compra SMG ou pistola forte; <b>Eco</b> guarda para o round seguinte.</p></div>
+      <h3 style="margin-top:18px">Economia</h3><div class="panel"><p>Vitória: $3.000. Derrotas seguidas: $1.900 e depois $2.400 ou $2.900. Abate: $200. Plant: $300 para cada atacante. Máximo $9.000.<br><b>Full</b> compra rifle e colete; <b>Força</b> gasta o que tiver; <b>Meia</b> gasta só o que ainda permite comprar tudo no round seguinte; <b>Eco</b> guarda.<br>Colete leve $400, pesado $1.000, cada carga de habilidade $200. Quem morre perde arma e colete; quem sobrevive mantém. Colega rico compra para o pobre. Em desvantagem, quem tem arma cara pode desistir do round para guardá-la. A economia zera na troca de lado.</p></div>
       <h3 style="margin-top:18px">Funções e composição</h3><div class="panel"><p><b>Duelista</b> abre espaço. <b>Controlador</b> solta fumaças. <b>Iniciador</b> busca informação. <b>Sentinela</b> segura flancos e sites. Jogar sem uma das quatro funções reduz o desempenho.</p></div>
       <h3 style="margin-top:18px">Mapas</h3><p class="row" style="margin-bottom:10px"><span class="lbl">No veto</span>${[['todos', 'Todos os ' + MAPS.length], ['rotacao', 'Rotação competitiva (7)']].map(([v, l]) => `<button class="sm ${(UI.st.pool || 'todos') === v ? 'on' : ''}" data-do="pool" data-arg="${v}">${l}</button>`).join('')}</p><div class="grid g3">${MAPS.map(m => `<div class="panel"><h3>${m.name}</h3><p class="small">${m.tip}<br><span class="muted">Fortes no jogo: ${m.meta.join(', ')}</span></p></div>`).join('')}</div>`;
   }
@@ -353,6 +375,6 @@
   }
 
   UI.go = go;
-  window.addEventListener('DOMContentLoaded', render);
+  window.addEventListener("DOMContentLoaded", () => { render(); if (G.Imagens) G.Imagens.ready.then(() => UI.screen === "title" && render()); });
 })(window);
 window.UI.actions.images = () => window.Imagens.open();

@@ -67,7 +67,7 @@ nav button{background:transparent;padding:8px 13px}nav button.on{background:var(
 .pips{display:flex;gap:2px;justify-content:center;flex-wrap:wrap;margin-top:4px}
 .pips i{width:8px;height:12px;background:var(--line)}
 .match{display:grid;grid-template-columns:minmax(230px,1fr) minmax(320px,2fr) minmax(230px,1fr);gap:12px;padding:12px;max-width:1600px;margin:0 auto}
-@media(max-width:1000px){.match{grid-template-columns:1fr}.match>.center{order:-1}}
+@media(max-width:1000px){.match{grid-template-columns:minmax(0,1fr)}.scorebar{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);padding:8px;gap:6px}.scorebar h3{font-size:16px}.scorebar .pts{font-size:34px;min-width:30px}.scorebar .badge{display:none}.match>.center{order:-1}}
 canvas{width:100%;height:auto;max-height:72vh;aspect-ratio:1;display:block;margin:0 auto;background:#111c27;border:1px solid var(--line)}
 .pl{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:7px 9px;background:var(--panel);margin-bottom:5px;border-left:3px solid var(--teal)}
 .pl.foe{border-color:var(--red)}.pl.dead{opacity:.38}
@@ -98,3 +98,35 @@ img.ag { width: 22px; height: 22px; vertical-align: middle; margin-right: 5px; b
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 14px; }
 .chips span { border: 1px solid rgba(236, 232, 225, .25); padding: 2px 8px; font-size: 13px; opacity: .55; }
 .chips span.ok { opacity: 1; border-color: var(--teal); color: var(--teal); }
+
+/* composição, compra, tutorial e comissão */
+img.face { width: 100%; aspect-ratio: 1; object-fit: cover; background: #243544; display: block; }
+.comp { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 14px; }
+.comp button { padding: 8px 8px 12px; text-align: left; clip-path: none; letter-spacing: .04em; min-width: 0; overflow: hidden; }
+.comp button b { display: block; font: 24px Bebas; margin-top: 6px; }
+.comp button span { display: block; }
+.roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; margin-top: 10px; }
+.picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; margin-top: 4px; }
+.picker button { padding: 3px; clip-path: none; font-size: 11px; letter-spacing: 0; overflow: hidden; border: 2px solid transparent; }
+.picker button span { display: block; white-space: nowrap; }
+.picker .pref { border-color: var(--teal); }
+.picker .used { opacity: .45; }
+.veto button { position: relative; height: 170px; overflow: hidden; }
+.veto button > :not(.thumb) { position: relative; text-shadow: 0 1px 4px #000; }
+.veto .thumb { position: absolute; top: 4px; right: -8px; width: 128px; height: 128px; opacity: .55; }
+.veto .picked > :not(.thumb) { text-shadow: none; }
+.veto .picked .thumb { filter: invert(1); opacity: .3; }
+.econ { padding: 2px 9px 8px; }
+.center { position: relative; min-width: 0; }
+.shop { position: absolute; top: 12px; left: 12px; right: 12px; background: rgba(11, 19, 27, .96); border: 1px solid var(--line); border-top: 2px solid var(--red); padding: 12px; z-index: 2; }
+.shop select { padding: 4px 6px; font-size: 13px; max-width: 150px; }
+.shop td { padding: 4px 6px; }
+.rounds td, .rounds th { text-align: center; padding: 4px 3px !important; min-width: 20px; }
+.rounds td:first-child, .rounds th:first-child { text-align: left; }
+.tut { max-width: 560px !important; margin-top: 12vh !important; }
+.tut p { font-size: 17px; margin-bottom: 20px; }
+.timeline { flex-wrap: wrap; }
+.nw { white-space: nowrap; }
+.cal td { white-space: normal; }
+.cal td:first-child { white-space: nowrap; }
+@media (max-width: 700px) { .comp { grid-template-columns: repeat(2, 1fr); } }

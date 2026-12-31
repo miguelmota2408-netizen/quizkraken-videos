@@ -1,5 +1,5 @@
-/* Imagens que o próprio jogador adiciona (minimapas e ícones de agentes).
- * Nada é distribuído com o jogo: os arquivos ficam só no navegador de quem os escolheu. */
+/* Minimapas e ícones de agentes. Usa os da pasta img/, se ela existir; o jogador pode trocar por outros,
+ * que ficam só no navegador dele. Sem imagem nenhuma, o jogo desenha o mapa em blocos. */
 (function (G) {
   'use strict';
   const { MAPS, AGENTS } = G.DATA;
@@ -99,6 +99,12 @@
   function persist() {
     try { localStorage.setItem(KEY, JSON.stringify(store)); return true; } catch (e) { return false; }
   }
+  /* imagens da pasta img/: a tela não pode ser lida de volta em file://, por isso as rotas vêm prontas em rotas.js */
+  const own = { maps: {}, agents: {} };
+  const bundled = () => Promise.all([
+    ...CALIBRATED.map(m => loadImg(`img/maps/${m.id}.png`).then(i => { own.maps[m.id] = i; }, () => {})),
+    ...NAMES.map(n => loadImg(`img/agents/${norm(n)}.png`).then(i => { own.agents[n] = i; }, () => {}))
+  ]);
   async function restore() {
     for (const [name, src] of Object.entries(store.agents)) imgs.agents[name] = await loadImg(src);
     for (const [id, src] of Object.entries(store.maps)) imgs.maps[id] = await loadImg(src);
@@ -135,14 +141,21 @@
   }
   function clear() { store = { maps: {}, agents: {} }; imgs.maps = {}; imgs.agents = {}; Object.keys(routes).forEach(k => delete routes[k]); persist(); }
 
-  const mapImg = id => imgs.maps[id] || null;
+  const mapImg = id => imgs.maps[id] || own.maps[id] || null;
   function route(id, a, b) {
-    if (!imgs.maps[id]) return null;
+    if (!imgs.maps[id]) {
+      const R = own.maps[id] && G.ROTAS && G.ROTAS[id];
+      return R ? R[`${a}-${b}`] || (R[`${b}-${a}`] && R[`${b}-${a}`].slice().reverse()) || null : null;
+    }
     if (!routes[id]) { const c = canvas(SIZE); c.getContext('2d').drawImage(imgs.maps[id], 0, 0, SIZE, SIZE); routes[id] = buildRoutes(MAPS.find(m => m.id === id), analyse(c).grid); }
     const r = routes[id][`${a}-${b}`], rev = routes[id][`${b}-${a}`];
     return r || (rev && rev.slice().reverse()) || null;
   }
-  const icon = name => (store.agents[name] ? `<img class="ag" alt="" src="${store.agents[name]}">` : '');
+  const src = name => store.agents[name] || (own.agents[name] ? own.agents[name].src : '');
+  const icon = (name, cls) => (src(name) ? `<img class="${cls || 'ag'}" alt="" src="${src(name)}">` : '');
+  const thumb = id => { const i = mapImg(id); return i ? `<img class="thumb" alt="" src="${i.src}">` : ''; };
+  /* usado por tools/gerar_rotas.js, com a imagem em data: */
+  async function buildFor(id, dataUrl) { const c = canvas(SIZE); c.getContext('2d').drawImage(await loadImg(dataUrl), 0, 0, SIZE, SIZE); return buildRoutes(MAPS.find(m => m.id === id), analyse(c).grid); }
 
   /* ---------- janela ---------- */
   function panel(report) {
@@ -150,17 +163,17 @@
     if (!box) { box = document.createElement('div'); box.id = 'images'; box.className = 'modal'; document.body.appendChild(box); }
     const chips = (list, has) => `<div class="chips">${list.map(n => `<span class="${has(n) ? 'ok' : ''}">${n.name || n}</span>`).join('')}</div>`;
     box.innerHTML = `<div class="panel"><h3>Imagens do jogo</h3>
-      <p>O jogo vem com desenho próprio. Se você tiver os minimapas e os ícones dos agentes salvos, escolha os arquivos aqui e eles passam a aparecer nas partidas. O nome de cada arquivo precisa conter o nome do mapa ou do agente (ex.: <b>bind.png</b>, <b>jett.png</b>). Eles ficam só neste navegador.</p>
+      <p>O jogo já usa os minimapas e ícones da pasta <b>img</b>. Se quiser trocar algum, escolha os arquivos aqui. O nome de cada arquivo precisa conter o nome do mapa ou do agente (ex.: <b>bind.png</b>, <b>jett.png</b>). Eles ficam só neste navegador.</p>
       <p><input type="file" id="imgFiles" accept="image/*" multiple aria-label="Arquivos de imagem"></p>
       ${report ? `<p class="small">${report.done.length ? `<span class="teal">Adicionado: ${report.done.join(', ')}.</span> ` : ''}${report.failed.map(f => `<span class="red">${f.replace(/</g, '&lt;')}.</span> `).join('')}${report.saved ? '' : '<span class="red">Sem espaço para guardar: valem só até fechar a página.</span>'}</p>` : ''}
-      <div class="small muted">Mapas</div>${chips(CALIBRATED, m => store.maps[m.id])}
-      <div class="small muted">Agentes</div>${chips(NAMES, n => store.agents[n])}
-      <div class="row"><button class="primary" id="imgClose">Fechar</button><button class="sm" id="imgClear">Apagar imagens</button></div></div>`;
+      <div class="small muted">Mapas</div>${chips(CALIBRATED, m => mapImg(m.id))}
+      <div class="small muted">Agentes</div>${chips(NAMES, n => src(n))}
+      <div class="row"><button class="primary" id="imgClose">Fechar</button><button class="sm" id="imgClear">Apagar as minhas</button></div></div>`;
     box.querySelector('#imgFiles').onchange = async e => panel(await add([...e.target.files]));
     box.querySelector('#imgClose').onclick = () => { box.remove(); if (G.Imagens.onclose) G.Imagens.onclose(); };
     box.querySelector('#imgClear').onclick = () => { clear(); panel(); };
   }
 
-  const ready = restore().catch(() => {});
-  G.Imagens = { add, clear, icon, route, map: mapImg, agent: n => imgs.agents[n] || null, open: () => panel(), ready, onclose: null };
+  const ready = Promise.all([restore().catch(() => {}), bundled()]);
+  G.Imagens = { add, clear, icon, route, map: mapImg, agent: n => imgs.agents[n] || own.agents[n] || null, thumb, buildFor, open: () => panel(), ready, onclose: null };
 })(window);
