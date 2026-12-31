@@ -5,6 +5,30 @@
   const E = G.Engine;
   const { rnd, ri, pick, clamp } = E;
 
+  /* ---------- dificuldades ---------- */
+  const DIFFS = {
+    facil: { name: 'Fácil', bonus: 4, money: 1.8, sponsor: 1.5, buyout: 0.8, sell: 1.1, rep: 14, loss: 0.5, fail: 8, limit: 88,
+      desc: 'Seu time joga acima da nota, dinheiro sobra e a diretoria tem paciência.' },
+    medio: { name: 'Médio', bonus: 2, money: 1.3, sponsor: 1.2, buyout: 1, sell: 1, rep: 9, loss: 0.8, fail: 18, limit: 85,
+      desc: 'Uma pequena vantagem em jogo e orçamento folgado.' },
+    dificil: { name: 'Difícil', bonus: 0, money: 1, sponsor: 1, buyout: 1.25, sell: 0.85, rep: 5, loss: 1, fail: 22, limit: 82,
+      desc: 'Sem vantagem nenhuma. Multas caras e diretoria exigente.' },
+    extremo: { name: 'Extremo', bonus: 0, money: 0.8, sponsor: 0.85, buyout: 1.5, sell: 0.75, rep: 2, loss: 1.5, fail: 35, limit: 80, real: true,
+      desc: 'Simulação realista: o coach só fala no início do mapa, no intervalo e no timeout, a compra é do time, há cansaço, barreira de idioma, notas dos rivais aproximadas e clubes que não vendem.' }
+  };
+  const diff = st => DIFFS[st.diff] || DIFFS.medio;
+
+  /* idioma principal por nacionalidade (usado no Extremo) */
+  const LANG = {};
+  Object.entries({ pt: 'br pt', es: 'ar cl mx co pe es uy do', en: 'us ca gb au bm sg', ru: 'ru ua kz kg md', kr: 'kr', zh: 'cn hk tw', jp: 'jp', tr: 'tr', fr: 'fr be', id: 'id my' })
+    .forEach(([l, fs]) => fs.split(' ').forEach(f => (LANG[f] = l)));
+  function outsiders(players) {
+    const count = {};
+    players.forEach(p => { if (p.flag) { const l = LANG[p.flag] || 'outro'; count[l] = (count[l] || 0) + 1; } });
+    const total = Object.values(count).reduce((a, b) => a + b, 0);
+    return total ? total - Math.max(...Object.values(count)) : 0;
+  }
+
   /* ---------- jogadores ---------- */
   const NICK_A = ['kai', 'zy', 'nox', 'vex', 'lu', 'pix', 'ren', 'sky', 'dex', 'mor', 'fz', 'tk', 'ryu', 'ax', 'bolt', 'iv', 'neo', 'qz', 'sam', 'jin'];
   const NICK_B = ['ro', 'n', 'ix', 'er', 'o', 'us', 'ky', 'za', 'th', 'on', 'i', 'a', 'ss', 'ko', 'ry', 'um', 'el', 'ash', 'ito', 'en'];
@@ -33,6 +57,18 @@
     const a = p.attrs;
     return Math.round(a.aim * 0.38 + a.util * 0.22 + a.sense * 0.22 + a.clutch * 0.18);
   };
+  const value = p => {
+    const age = p.age <= 20 ? 1.35 : p.age <= 23 ? 1.15 : p.age <= 26 ? 1 : 0.65;
+    const pot = 1 + Math.max(0, p.potential - ovr(p)) * 0.04;
+    return Math.round(50000 * Math.pow(1.19, ovr(p) - 70) * age * pot * (0.7 + 0.15 * p.contract) / 1000) * 1000;
+  };
+  function addReal(st, x) {
+    const p = makePlayer(st, x.n, x.r, x.o, x.a, x.i, true);
+    ['aim', 'util', 'sense', 'clutch'].forEach((k, i) => (p.attrs[k] = x.s[i]));
+    p.flag = x.f; p.stats = x.st;
+    if (x.p.length) p.pool = x.p;
+    return p;
+  }
   function genNick(st) {
     let n, tries = 0;
     const used = new Set(Object.values(st.players).map(p => p.nick.toLowerCase()));
@@ -44,27 +80,16 @@
     if (young) p.potential = clamp(ovr(p) + ri(7, 18), 60, 96);
     return p;
   }
-  const parse = str => str.split(' ').filter(Boolean).map(s => {
-    const [nick, role, o, age, i] = s.split(':');
-    return { nick, role, ovr: +o, age: +age, igl: i === 'i' };
-  });
-
   /* ---------- mundo ---------- */
   function newWorld() {
     const st = { v: 1, nextId: 1, players: {}, teams: {}, free: [], year: 2027, news: [], history: [], log: [] };
     TEAMS.forEach(t => {
-      const team = { id: t.id, name: t.name, tag: t.tag, region: t.region, color: t.color, tier: t.tier, partner: t.partner, src: t.src, roster: [], points: 0, teamwork: ri(55, 70), mapProf: {}, coach: t.partner ? ri(65, 85) : ri(50, 70), comps: {} };
+      const team = { id: t.id, name: t.name, tag: t.tag, region: t.region, color: t.color, tier: t.tier, partner: t.partner, roster: [], points: 0, teamwork: ri(55, 70), mapProf: {}, coach: t.partner ? ri(65, 85) : ri(50, 70), comps: {} };
       MAPS.forEach(m => (team.mapProf[m.id] = ri(48, 74)));
-      const list = parse(t.roster);
-      if (list.length) list.forEach(x => team.roster.push(makePlayer(st, x.nick, x.role, x.ovr, x.age, x.igl, t.src !== 'fic').id));
-      else ['D', 'C', 'I', 'S', 'F'].forEach((r, i) => {
-        const p = genPlayer(st, r, t.region === 'CN' ? 68 : 71, t.region === 'CN' ? 75 : 79);
-        if (i === 1) { p.igl = true; p.attrs.igl = ri(62, 80); }
-        team.roster.push(p.id);
-      });
+      t.roster.forEach(x => team.roster.push(addReal(st, x).id));
       st.teams[t.id] = team;
     });
-    parse(FREE_AGENTS).forEach(x => st.free.push(makePlayer(st, x.nick, x.role, x.ovr, x.age, x.igl, true).id));
+    FREE_AGENTS.forEach(x => st.free.push(addReal(st, x).id));
     ['D', 'C', 'I', 'S', 'F'].forEach(r => {
       for (let i = 0; i < 6; i++) st.free.push(genPlayer(st, r, 64, 77).id);
       for (let i = 0; i < 3; i++) st.free.push(genPlayer(st, r, 58, 69, true).id);
@@ -80,15 +105,18 @@
   const news = (st, text) => { st.news.unshift({ year: st.year, text }); st.news.length = Math.min(st.news.length, 60); };
 
   /* ---------- início da carreira ---------- */
-  function takeTeam(st, teamId, coachName) {
+  function takeTeam(st, teamId, coachName, level) {
+    st.diff = level || 'medio';
     st.userTeam = teamId; st.coach = coachName || 'Coach';
     const t = user(st);
-    st.money = t.partner ? Math.round(payroll(st, teamId) * 0.6 + 600000) : Math.round(payroll(st, teamId) * 0.5 + 250000);
+    st.money = Math.round((payroll(st, teamId) * (t.partner ? 0.6 : 0.5) + (t.partner ? 600000 : 250000)) * diff(st).money);
     startSeason(st);
     news(st, `${st.coach} assume o comando de ${t.name}.`);
   }
   const CREATE_BUDGET = 1300000;
-  function createTeam(st, info, playerIds, coachName) {
+  const createBudget = level => Math.round(CREATE_BUDGET * (DIFFS[level] || DIFFS.medio).money);
+  function createTeam(st, info, playerIds, coachName, level) {
+    st.diff = level || 'medio';
     const id = 'user';
     const team = { id, name: info.name, tag: info.tag, region: info.region, color: info.color, tier: 2, partner: false, src: 'user', roster: playerIds.slice(), points: 0, teamwork: 45, mapProf: {}, coach: 60, comps: {} };
     MAPS.forEach(m => (team.mapProf[m.id] = 50));
@@ -98,7 +126,7 @@
     if (!ps.some(p => p.igl)) { const c = [...ps].sort((a, b) => b.attrs.sense - a.attrs.sense)[0]; c.igl = true; c.attrs.igl = clamp(c.attrs.sense - 4, 50, 90); }
     ps.forEach(p => (p.contract = 2));
     st.userTeam = id; st.coach = coachName || 'Coach';
-    st.money = CREATE_BUDGET - Math.round(payroll(st, id) * 0.25);
+    st.money = createBudget(st.diff) - Math.round(payroll(st, id) * 0.25);
     startSeason(st);
     news(st, `${info.name} é fundado e vai disputar as classificatórias abertas de ${REGIONS[info.region]}.`);
   }
@@ -129,7 +157,7 @@
     if (st.confidence === undefined) st.confidence = 60;
     if (user(st).partner) { // parceiros entram direto no Kickoff
       st.qual.openK = {};
-      Object.keys(REGIONS).forEach(r => (st.qual.openK[r] = standings(runAll(st, regionalTourney(st, 'openK', r))).slice(0, r === 'CN' ? 2 : 4)));
+      Object.keys(REGIONS).forEach(r => (st.qual.openK[r] = standings(runAll(st, regionalTourney(st, 'openK', r))).slice(0, openSlots(st, r))));
       st.phase = 1;
     }
   }
@@ -202,7 +230,9 @@
   /* ---------- montagem de partidas ---------- */
   function engineTeam(st, id) {
     const t = st.teams[id];
-    return { id, name: t.name, players: starters(st, id), teamwork: t.teamwork, mapProf: t.mapProf, coach: t.coach, comp: {} };
+    const players = starters(st, id);
+    const edge = (id === st.userTeam ? diff(st).bonus : 0) - (diff(st).real ? outsiders(players) * 0.9 : 0);
+    return { id, name: t.name, players, teamwork: t.teamwork, mapProf: t.mapProf, coach: t.coach, comp: {}, edge };
   }
   function afterMap(st, match) {
     match.sides.forEach((s, i) => {
@@ -212,6 +242,7 @@
         p.career.maps++; p.career.k += r.k; p.career.d += r.d; p.career.ratingSum += r.rating;
         p.form = clamp(p.form * 0.8 + (r.rating - 1) * 2, -4, 4);
         p.morale = clamp(p.morale + (won ? 2 : -2), 40, 99);
+        if (diff(st).real) p.fatigue = Math.min(100, (p.fatigue || 0) + 4);
       });
       const t = st.teams[s.team.id];
       t.teamwork = clamp(t.teamwork + 0.4, 30, 95);
@@ -233,6 +264,7 @@
 
   /* ---------- fases ---------- */
   const regionTeams = (st, r) => Object.values(st.teams).filter(t => t.region === r).map(t => t.id);
+  const openSlots = (st, r) => Math.max(1, 12 - regionTeams(st, r).filter(id => st.teams[id].partner).length);
   const bySeed = (st, ids) => ids.slice().sort((a, b) => strength(st, b) - strength(st, a));
   const byPoints = (st, ids) => ids.slice().sort((a, b) => st.teams[b].points - st.teams[a].points || strength(st, b) - strength(st, a));
 
@@ -251,7 +283,7 @@
     const all = regionTeams(st, r);
     if (key === 'openK') {
       const open = all.filter(id => !st.teams[id].partner);
-      return tourney('Classificatória Aberta', open, { target: Math.max(1, Math.min(open.length - 1, r === 'CN' ? 2 : 4)) });
+      return tourney('Classificatória Aberta', open, { target: Math.max(1, Math.min(open.length - 1, openSlots(st, r))) });
     }
     if (key === 'kickoff') {
       const partners = all.filter(id => st.teams[id].partner);
@@ -269,10 +301,11 @@
     if (info.pay) {
       const sal = Math.round(payroll(st, st.userTeam) / 4);
       const rank = byPoints(st, regionTeams(st, me.region)).indexOf(me.id);
-      const sponsor = (me.partner ? 330000 : 120000) + Math.max(0, 8 - rank) * 12000 + Math.round(st.confidence * 600);
+      const sponsor = Math.round(((me.partner ? 330000 : 120000) + Math.max(0, 8 - rank) * 12000 + st.confidence * 600) * diff(st).sponsor);
       st.money += sponsor - sal;
       st.log.unshift({ year: st.year, text: `${info.title}: patrocínio +$${sponsor.toLocaleString('pt-BR')}, salários -$${sal.toLocaleString('pt-BR')}` });
     }
+    Object.values(st.players).forEach(p => { if (p.fatigue) p.fatigue = Math.max(0, p.fatigue - 25); });
     if (key === 'offseason') { offseason(st); st.stage = { key, done: true, t: null }; return; }
     let tn;
     if (['openK', 'kickoff', 'open1', 'cup1', 'open2', 'cup2'].includes(key)) {
@@ -317,7 +350,8 @@
     st.money += money;
     if (money) st.log.unshift({ year: st.year, text: `${phaseInfo(st).title}: ${pos + 1}º lugar, +$${money.toLocaleString('pt-BR')}` });
     const size = table.length;
-    st.confidence = clamp(st.confidence + Math.round((0.5 - pos / Math.max(1, size - 1)) * 10), 0, 100);
+    const delta = (0.5 - pos / Math.max(1, size - 1)) * 10;
+    st.confidence = clamp(st.confidence + Math.round(delta < 0 ? delta * diff(st).loss : delta), 0, 100);
     return pos + 1;
   }
 
@@ -337,7 +371,7 @@
     if (!intl) {
       Object.keys(REGIONS).forEach(r => {
         const tbl = r === me.region ? table : standings(runAll(st, regionalTourney(st, key, r)));
-        if (key === 'openK') { st.qual.openK = st.qual.openK || {}; st.qual.openK[r] = tbl.slice(0, r === 'CN' ? 2 : 4); }
+        if (key === 'openK') { st.qual.openK = st.qual.openK || {}; st.qual.openK[r] = tbl.slice(0, openSlots(st, r)); }
         else if (key === 'open1' || key === 'open2') { st.qual[key] = st.qual[key] || {}; st.qual[key][r] = tbl.slice(0, 12); }
         else {
           st.qual[key === 'kickoff' ? 'kickoff' : 'cup'][r] = tbl.slice(0, 3);
@@ -379,7 +413,7 @@
     const tn = st.stage.t, m = tn.queue.shift();
     applyResult(st, tn, m, winner, score);
     const win = winner === st.userTeam;
-    st.confidence = clamp(st.confidence + (win ? 2 : -2), 0, 100);
+    st.confidence = clamp(st.confidence + (win ? 2 : -Math.round(2 * diff(st).loss)), 0, 100);
     st.record = st.record || { w: 0, l: 0 };
     st.record[win ? 'w' : 'l']++;
   }
@@ -404,6 +438,7 @@
     if (st.trained) return 'Você já treinou neste intervalo.';
     st.trained = true;
     const t = user(st), ps = roster(st, t.id);
+    if (diff(st).real) ps.forEach(p => (p.fatigue = type === 'rest' ? 0 : Math.min(100, (p.fatigue || 0) + 10)));
     let gains = 0;
     if (type === 'team') t.teamwork = clamp(t.teamwork + 7, 30, 95);
     else if (type === 'map') t.mapProf[mapId] = clamp(t.mapProf[mapId] + 10, 30, 95);
@@ -419,17 +454,43 @@
 
   /* ---------- mercado ---------- */
   const teamOf = (st, pid) => Object.values(st.teams).find(t => t.roster.includes(pid));
-  const buyout = p => Math.round(p.salary * (0.6 + p.contract * 0.7) / 1000) * 1000;
-  const price = (st, pid) => (teamOf(st, pid) ? buyout(st.players[pid]) : 0);
+  const buyout = (st, p) => Math.round(value(p) * diff(st).buyout / 1000) * 1000;
+  const price = (st, pid) => (teamOf(st, pid) ? buyout(st, st.players[pid]) : 0);
+  const squadValue = (st, id) => roster(st, id).reduce((s, p) => s + value(p), 0);
+  /* Extremo: parte dos clubes não negocia o jogador nesta temporada */
+  const notForSale = (st, p) => !!diff(st).real && !!teamOf(st, p.id) && ovr(p) >= 80 && ((+p.id.slice(1) * 7919 + st.year) % 100) < 45;
 
   function canSign(st, pid) {
     const p = st.players[pid], me = user(st);
     if (me.roster.includes(pid)) return 'Já está no seu time.';
-    if (me.roster.length >= 7) return 'Elenco cheio (máx. 7). Dispense alguém.';
+    if (me.roster.length >= 7) return 'Elenco cheio (máx. 7). Venda ou dispense alguém.';
     const rep = (me.partner ? 82 : 72) + Math.round((st.confidence - 50) / 10) + (st.history.some(h => h.pos === 1 && h.year >= st.year - 1) ? 5 : 0);
-    if (ovr(p) > rep + 6) return `${p.nick} não quer jogar no seu time (ainda).`;
+    if (ovr(p) > rep + diff(st).rep) return `${p.nick} não quer jogar no seu time (ainda).`;
+    if (notForSale(st, p)) return `O ${teamOf(st, pid).name} não aceita vender ${p.nick} nesta temporada.`;
     if (price(st, pid) > st.money) return 'Dinheiro insuficiente para a multa.';
     if (payroll(st, me.id) + p.salary > st.money * 2 + 1200000) return 'A diretoria vetou: folha salarial alta demais.';
+    return null;
+  }
+  const offer = (st, pid) => Math.round(value(st.players[pid]) * diff(st).sell * 0.9 / 1000) * 1000;
+  function sell(st, pid) {
+    const me = user(st), p = st.players[pid];
+    if (me.roster.length <= 5) return 'Contrate um substituto antes de vender.';
+    const cash = offer(st, pid);
+    const buyers = Object.values(st.teams).filter(t => t.id !== me.id && t.roster.length < 7)
+      .sort((a, b) => Math.abs(strength(st, a.id) - ovr(p)) - Math.abs(strength(st, b.id) - ovr(p)));
+    const to = buyers[ri(0, Math.min(5, buyers.length - 1))];
+    me.roster = me.roster.filter(x => x !== pid);
+    st.money += cash;
+    if (to) {
+      const out = to.roster.slice(0, 5).map(id => st.players[id]).sort((a, b) => (b.role === p.role) - (a.role === p.role) || ovr(a) - ovr(b))[0];
+      if (out && ovr(out) < ovr(p)) {
+        if (out.igl) { p.igl = true; p.attrs.igl = Math.max(p.attrs.igl, 66); }
+        to.roster[to.roster.indexOf(out.id)] = pid; st.free.push(out.id);
+      } else to.roster.push(pid);
+      p.contract = 2;
+    } else st.free.push(pid);
+    news(st, `${me.name} vende ${p.nick}${to ? ' para ' + to.name : ''} por $${cash.toLocaleString('pt-BR')}.`);
+    st.log.unshift({ year: st.year, text: `Venda de ${p.nick}: +$${cash.toLocaleString('pt-BR')}` });
     return null;
   }
   function replace(st, team, gone) {
@@ -445,7 +506,7 @@
     if (err) return err;
     const p = st.players[pid], from = teamOf(st, pid), me = user(st);
     if (from) {
-      st.money -= buyout(p);
+      st.money -= buyout(st, p);
       from.roster = from.roster.filter(x => x !== pid);
       const n = replace(st, from, p);
       news(st, `${me.name} tira ${p.nick} de ${from.name}; ${from.name} contrata ${n.nick}.`);
@@ -486,7 +547,7 @@
   /* ---------- fim de temporada ---------- */
   function offseason(st) {
     const me = user(st);
-    if (!st.goal.done) st.confidence = clamp(st.confidence - 22, 0, 100);
+    if (!st.goal.done) st.confidence = clamp(st.confidence - diff(st).fail, 0, 100);
     if (st.confidence <= 10) st.fired = true;
     Object.values(st.players).forEach(p => {
       p.age++;
@@ -527,5 +588,5 @@
     });
   }
 
-  G.Career = { CREATE_BUDGET, PHASES, TRAINING, newWorld, takeTeam, createTeam, user, roster, starters, strength, payroll, ovr, phaseInfo, advance, reportUserMatch, nextPhase, beginPhase, standings, engineTeam, afterMap, train, teamOf, price, buyout, canSign, sign, release, renew, swap, setIgl, byPoints, regionTeams, news };
+  G.Career = { CREATE_BUDGET, createBudget, DIFFS, diff, value, squadValue, offer, sell, outsiders, PHASES, TRAINING, newWorld, takeTeam, createTeam, user, roster, starters, strength, payroll, ovr, phaseInfo, advance, reportUserMatch, nextPhase, beginPhase, standings, engineTeam, afterMap, train, teamOf, price, buyout, canSign, sign, release, renew, swap, setIgl, byPoints, regionTeams, news };
 })(typeof window !== 'undefined' ? window : globalThis);

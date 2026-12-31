@@ -84,6 +84,7 @@
     S.teams[0].comp = S.comp;
     S.m = E.createMatch(S.teams[0], S.teams[1], map);
     S.orders = { atk: 'auto', atkSite: 'auto', def: 'auto', defSite: 'auto', buy: 'auto' };
+    S.plan = C.diff(UI.st).real ? 3 : Infinity; // rounds em que a orientação do coach ainda vale
     S.round = null; S.tick = 0; S.playing = false; S.auto = false; S.speed = S.speed || 2; S.feed = [];
     buildLive(); refresh();
   };
@@ -143,13 +144,14 @@
     const atk = S.playing ? S.round.atk : m.attacker;
     const attacking = atk === 0;
     const opt = (key, list) => list.map(([v, label, tip]) => `<button class="sm ${o[key] === v ? 'on' : ''}" data-do="order" data-arg="${key}:${v}" title="${esc(tip || '')}">${label}</button>`).join('');
+    const real = C.diff(UI.st).real;
     const tactics = attacking ? E.ATK_TACTICS : E.DEF_TACTICS;
     const tk = attacking ? 'atk' : 'def', sk = attacking ? 'atkSite' : 'defSite';
     const chosen = tactics[o[tk]];
-    $('ctl').innerHTML = `
+    $('ctl').innerHTML = `${real ? `<p class="small ${S.plan > 0 ? 'teal' : 'muted'}" style="margin-bottom:6px">${S.plan > 0 ? `Sua orientação vale por mais ${S.plan} round(s).` : 'O IGL está no comando. Peça timeout ou espere o intervalo para orientar o time.'} A compra é decidida pelo time.</p>` : ''}
       <div class="row"><span class="lbl">${attacking ? 'Ataque' : 'Defesa'}</span>${opt(tk, [['auto', 'IGL decide'], ...Object.entries(tactics).map(([k, v]) => [k, v.name, v.desc])])}</div>
       <div class="row"><span class="lbl">Site</span>${opt(sk, [['auto', 'Auto'], ...m.map.sites.map(s => [s, s])])}<span class="small muted">${chosen ? esc(chosen.desc) : ''}</span></div>
-      <div class="row"><span class="lbl">Compra</span>${opt('buy', [['auto', 'Auto'], ['full', 'Full'], ['force', 'Força'], ['half', 'Meia'], ['eco', 'Eco']])}</div>
+      ${real ? '' : `<div class="row"><span class="lbl">Compra</span>${opt('buy', [['auto', 'Auto'], ['full', 'Full'], ['force', 'Força'], ['half', 'Meia'], ['eco', 'Eco']])}</div>`}
       <div class="row"><button class="primary" data-do="round" ${S.playing ? 'disabled' : ''}>Jogar round</button>
         <button class="sm ${S.auto ? 'on' : ''}" data-do="auto">Automático</button>
         ${[1, 2, 4, 8].map(v => `<button class="sm ${S.speed === v ? 'on' : ''}" data-do="speed" data-arg="${v}">${v}x</button>`).join('')}
@@ -164,11 +166,13 @@
     }).join('') || '<div class="muted">Escolha a tática e jogue o primeiro round.</div>';
   }
 
-  A.order = arg => { const [k, v] = arg.split(':'); S.orders[k] = v; renderControls(); };
+  A.order = arg => {
+    if (S.plan <= 0) return toast('No Extremo você só orienta no intervalo ou no timeout.'); const [k, v] = arg.split(':'); S.orders[k] = v; renderControls(); };
   A.speed = v => { S.speed = +v; renderControls(); };
   A.auto = () => { S.auto = !S.auto; renderControls(); if (S.auto && !S.playing) A.round(); };
   A.timeout = () => {
     if (!E.timeout(S.m, 0)) return;
+    if (C.diff(UI.st).real) S.plan = 2;
     const h = S.m.sides[1].history.slice(-4);
     const tend = {};
     h.forEach(x => { const k = x.atk ? `ataque no ${x.site}` : `defesa ${E.DEF_TACTICS[x.def].name.toLowerCase()}`; tend[k] = (tend[k] || 0) + 1; });
@@ -179,6 +183,7 @@
 
   function orders() {
     const o = S.orders, attacking = S.m.attacker === 0;
+    if (S.plan <= 0) return [null, null];
     const tactic = attacking ? o.atk : o.def, site = attacking ? o.atkSite : o.defSite;
     const mine = { buy: o.buy };
     if (tactic !== 'auto') { mine.tactic = tactic; mine.site = site; }
@@ -189,6 +194,7 @@
     if (S.playing || S.m.over) return;
     S.before = [S.m.sides[0].score, S.m.sides[1].score];
     S.round = E.playRound(S.m, orders(), true);
+    S.plan--;
     S.playing = true; S.tick = 0; S.shown = 0;
     const d = S.round.atk === 0 ? 'atk' : 'def';
     const names = d === 'atk' ? E.ATK_TACTICS[S.round.tactics.atk] : E.DEF_TACTICS[S.round.tactics.def];
@@ -234,12 +240,16 @@
       b.innerHTML = `${won ? 'ROUND VENCIDO' : 'ROUND PERDIDO'}<small>${how}</small>`;
       app.appendChild(b); setTimeout(() => b.remove(), 1500);
     }
+    if (C.diff(UI.st).real && !S.m.over && (S.m.round === 12 || S.m.round === 24)) S.plan = 3;
     if (S.m.round === 12 && !S.m.over) { toast('Intervalo: troca de lados.'); S.auto = false; renderControls(); }
     if (S.auto && !S.m.over) { const me = S; setTimeout(() => { if (S === me && S.auto && UI.screen === 'match') A.round(); }, 1600 / S.speed + 150); }
   }
   A.simMap = () => {
     S.auto = false;
-    while (!S.m.over) E.playRound(S.m, orders());
+    while (!S.m.over) {
+      E.playRound(S.m, orders()); S.plan--;
+      if (C.diff(UI.st).real && (S.m.round === 12 || S.m.round === 24)) S.plan = 3;
+    }
     S.round = null; refresh();
   };
 

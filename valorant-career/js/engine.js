@@ -250,7 +250,7 @@
     const atkIdx = atk;
     const teamMod = si => {
       const s = m.sides[si], tm = s.team;
-      return s.info.bonus + ((tm.teamwork || 60) - 60) / 12 + ((tm.mapProf && tm.mapProf[map.id] || 60) - 60) / 14 + s.boost;
+      return s.info.bonus + ((tm.teamwork || 60) - 60) / 12 + ((tm.mapProf && tm.mapProf[map.id] || 60) - 60) / 14 + s.boost + (tm.edge || 0);
     };
     const mods = [teamMod(0), teamMod(1)];
     const igl = si => { const c = m.sides[si].ps.find(x => x.p.igl); return c ? c.p.attrs.igl : 45; };
@@ -260,6 +260,7 @@
       const a = u.x.p.attrs, w = WEAPONS[u.x.weapon];
       let v = a.aim * 0.55 + a.sense * 0.25 + a.util * 0.2;
       v += u.x.day + mods[u.side] + (u.side === 0 ? iglDiff : -iglDiff);
+      v -= Math.max(0, (u.x.p.fatigue || 0) - 40) / 12;
       v += (u.x.p.form || 0) * 0.6 + ((u.x.p.morale || 70) - 70) / 15;
       const alive = aliveOf(R, u.side).length, foes = aliveOf(R, 1 - u.side).length;
       if (alive === 1 && foes > 1) v += (a.clutch - 72) / 3;

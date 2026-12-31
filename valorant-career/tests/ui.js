@@ -19,9 +19,11 @@ const shots = process.argv[2];
 
   await click('[data-do=newPick]');
   await shot('02-times');
+  await click('[data-do=diff][data-arg=extremo]');
   await click('[data-do=take][data-arg=loud]');
   await shot('03-central');
   for (const tab of ['elenco', 'mercado', 'treino', 'torneio', 'circuito', 'taticas', 'historia']) await click(`nav [data-arg=${tab}]`);
+  for (const tab of ['elenco', 'mercado']) { await click(`nav [data-arg=${tab}]`); await shot('extra-' + tab); }
   await click('nav [data-arg=treino]');
   await click('[data-do=train][data-arg=team]');
   await click('nav [data-arg=central]');
@@ -33,7 +35,7 @@ const shots = process.argv[2];
   await shot('05-agentes');
   await click('[data-do=startMap]');
   await click('[data-do=speed][data-arg="4"]');
-  await click('[data-do=order][data-arg="buy:auto"]');
+  await click('[data-do=order][data-arg="def:auto"], [data-do=order][data-arg="atk:auto"]');
   await click('[data-do=round]');
   await page.waitForTimeout(1800);
   await shot('06-round');

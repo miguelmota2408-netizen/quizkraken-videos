@@ -9,13 +9,13 @@ O formato do circuito, os mapas e os agentes vêm dos resumos de busca.
 - Mapas na rotação: Abyss, Bind, Corrode, Haven, Lotus, Summit, Sunset (a rotação deve mudar em janeiro).
 - 30 agentes; o mais novo é Hush (duelista).
 
-## Elencos
-- Conferidos no vlr.gg, incluindo os times que aparecem nos quatro Kickoffs de 2027.
-- **MIBR**: a página não lista jogadores ativos, então o elenco é **fictício**.
-- **Xi Lai Gaming**: o site lista só quatro jogadores; o quinto (`Zeus`) vem de notícia não confirmada.
-- **Aurora**: o site marca B1SK e chiwa como inativos; o jogo mantém os dois para completar o time.
-- O vlr.gg não informa função nem idade: **funções, idades e notas são estimativas**, sobretudo no Tier 2
-  (muitos aparecem como "Flex").
+## Elencos (temporada 2026)
+- Origem: estatísticas dos 15 eventos principais de 2026 no vlr.gg (Kickoffs, Masters, Stages e Champions).
+- Cada jogador fica no último time pelo qual jogou; titulares são os cinco com mais rounds no último evento do time.
+- **Nota**: rating médio do ano, com bônus para eventos internacionais. **Função e agentes**: os que de fato jogou.
+- **Estimativas**: idade (o site não informa; sem referência, 22), capitão (IGL), salário e valor de mercado.
+- Parceiros seguem a lista de 2027. Crazy Raccoon, GAM e Weibo ficam de fora porque não aparecem nos eventos de 2026.
+- Jovens marcados como "fictício" são gerados pelo jogo para repor o mercado.
 
 ## Principais fontes
 - https://www.talkesport.com/news/valorant/vct-2027-rosters/

@@ -1,4 +1,5 @@
 /* Testes de equilíbrio do motor: node tests/balance.js */
+require('../js/elencos.js');
 require('../js/data.js');
 require('../js/engine.js');
 const E = globalThis.Engine, { MAPS } = globalThis.DATA;

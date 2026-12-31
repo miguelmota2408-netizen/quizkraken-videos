@@ -48,7 +48,7 @@
   function renderTitle() {
     const s = readSave();
     app.innerHTML = `<div class="hero">
-      <div class="cond red">Simulador de carreira · temporada 2027</div>
+      <div class="cond red">Simulador de carreira · temporada 2027 · elencos de 2026</div>
       <h1>Protocolo<span>Coach</span></h1>
       <p>Assuma um time do circuito ou funde o seu. Monte o elenco, faça o veto, escolha as táticas e leve a equipe das classificatórias ao Champions.</p>
       <div class="menu">
@@ -84,39 +84,40 @@
   const confirmOverwrite = btn => !readSave() || armed(btn, 'Apaga o save atual. Clique de novo');
 
   /* ---------- escolher time ---------- */
-  A.newPick = (_, btn) => { if (!confirmOverwrite(btn)) return; UI.draft = { st: C.newWorld(), region: 'AM', coach: '' }; go('pick'); };
+  A.newPick = (_, btn) => { if (!confirmOverwrite(btn)) return; UI.draft = { st: C.newWorld(), region: 'AM', coach: '', diff: 'medio' }; go('pick'); };
   function renderPick() {
     const d = UI.draft, st = d.st;
     const teams = Object.values(st.teams).filter(t => t.region === d.region).sort((a, b) => b.tier === a.tier ? C.strength(st, b.id) - C.strength(st, a.id) : a.tier - b.tier);
-    const srcTag = { ok: '', parcial: '<span class="tag">elenco parcial</span>', fic: '<span class="tag">elenco fictício</span>' };
     app.innerHTML = `<div class="wrap">
       <div class="row between"><h2>Escolha seu time</h2><button data-do="home">Voltar</button></div>
       <div class="row" style="margin-bottom:14px"><label class="cond" for="coach">Seu nome</label><input id="coach" maxlength="20" placeholder="Coach" value="${esc(d.coach)}" data-change="coachName">
       ${Object.entries(REGIONS).map(([k, v]) => `<button class="${d.region === k ? 'on' : ''}" data-do="pickRegion" data-arg="${k}">${v}</button>`).join('')}</div>
+      ${diffPicker(d)}
       <div class="grid g3">${teams.map(t => `<button class="card" data-do="take" data-arg="${t.id}">${badge(t)}<span>
-        <b>${esc(t.name)}</b><span class="small muted">${t.partner ? 'Parceiro' : 'Tier 2'} · força <span class="teal">${C.strength(st, t.id).toFixed(0)}</span></span> ${srcTag[t.src] || ''}<br>
+        <b>${esc(t.name)}</b><span class="small muted">${t.partner ? 'Parceiro' : t.tier === 1 ? 'Sem parceria' : 'Tier 2'} · força <span class="teal">${C.strength(st, t.id).toFixed(0)}</span> · elenco <span class="gold">${money(C.squadValue(st, t.id))}</span></span><br>
         <span class="small">${C.starters(st, t.id).map(p => esc(p.nick)).join(' · ')}</span></span></button>`).join('')}</div>
     </div>`;
   }
   A.home = () => go('title');
   A.pickRegion = r => { UI.draft.region = r; render(); };
   A.coachName = v => { UI.draft.coach = v; };
-  A.take = id => { const d = UI.draft; C.takeTeam(d.st, id, d.coach); UI.st = d.st; save(); UI.tab = 'central'; go('game'); };
+  A.take = id => { const d = UI.draft; C.takeTeam(d.st, id, d.coach, d.diff); UI.st = d.st; save(); UI.tab = 'central'; go('game'); };
 
   /* ---------- criar time ---------- */
   A.newCreate = (_, btn) => {
     if (!confirmOverwrite(btn)) return;
-    UI.draft = { st: C.newWorld(), name: '', tag: '', color: '#ff4655', region: 'AM', coach: '', picks: [], role: 'all' };
+    UI.draft = { st: C.newWorld(), name: '', tag: '', color: '#ff4655', region: 'AM', coach: '', picks: [], role: 'all', diff: 'medio' };
     go('create');
   };
   function renderCreate() {
     const d = UI.draft, st = d.st;
     const list = st.free.map(id => st.players[id]).filter(p => (d.role === 'all' || p.role === d.role)).sort((a, b) => C.ovr(b) - C.ovr(a));
     const cost = d.picks.reduce((s, id) => s + st.players[id].salary, 0);
-    const rest = C.CREATE_BUDGET - cost;
-    const limit = 82;
+    const budget = C.createBudget(d.diff), rest = budget - cost;
+    const limit = C.DIFFS[d.diff].limit;
     app.innerHTML = `<div class="wrap">
       <div class="row between"><h2>Funde seu time</h2><button data-do="home">Voltar</button></div>
+      ${diffPicker(d)}
       <div class="grid g2">
         <div class="panel"><h3>Identidade</h3>
           <div class="row">${badge({ color: d.color, tag: d.tag || '???' }, true)}
@@ -129,15 +130,15 @@
         </div>
         <div class="panel"><h3>Elenco inicial (${d.picks.length}/5)</h3>
           ${d.picks.map(id => { const p = st.players[id]; return `<div class="row between"><span><span class="ovr">${C.ovr(p)}</span> ${esc(p.nick)} <span class="tag">${ROLES[p.role]}</span></span><span>${money(p.salary)}/ano <button class="sm" data-do="unpick" data-arg="${id}">Tirar</button></span></div>`; }).join('') || '<p class="muted">Escolha cinco jogadores na lista abaixo. O ideal é ter pelo menos um de cada função.</p>'}
-          <p style="margin:10px 0">Orçamento ${money(C.CREATE_BUDGET)} · folha ${money(cost)} · sobra <b class="${rest < 0 ? 'red' : 'teal'}">${money(rest)}</b></p>
+          <p style="margin:10px 0">Orçamento ${money(budget)} · folha ${money(cost)} · sobra <b class="${rest < 0 ? 'red' : 'teal'}">${money(rest)}</b></p>
           <button class="primary" data-do="found" ${d.picks.length === 5 && d.name && d.tag && rest >= 200000 ? '' : 'disabled'}>Fundar time</button>
           <p class="small muted">Precisa de nome, sigla, 5 jogadores e pelo menos $200k de caixa.</p>
         </div>
       </div>
       <div class="panel" style="margin-top:16px"><div class="row between"><h3>Jogadores sem time</h3>
         <div class="row">${[['all', 'Todos'], ...Object.entries(ROLES)].map(([k, v]) => `<button class="sm ${d.role === k ? 'on' : ''}" data-do="cRole" data-arg="${k}">${v}</button>`).join('')}</div></div>
-        <div class="scroll"><table><tr><th>Nota</th><th>Jogador</th><th>Função</th><th>Idade</th><th>Potencial</th><th>Salário/ano</th><th></th></tr>
-        ${list.map(p => { const o = C.ovr(p), sel = d.picks.includes(p.id); return `<tr class="${sel ? 'me' : ''}"><td class="ovr">${o}</td><td>${esc(p.nick)}</td><td>${ROLES[p.role]}</td><td>${p.age}</td><td>${stars(p)}</td><td>${money(p.salary)}</td>
+        <div class="scroll"><table><tr><th>Nota</th><th>Jogador</th><th>Função</th><th>Idade</th><th>Potencial</th><th>Valor</th><th>Salário/ano</th><th></th></tr>
+        ${list.map(p => { const o = C.ovr(p), sel = d.picks.includes(p.id); return `<tr class="${sel ? 'me' : ''}"><td class="ovr">${o}</td><td>${nickCell(p)}</td><td>${ROLES[p.role]}</td><td>${p.age}</td><td>${stars(p)}</td><td class="gold">${money(C.value(p))}</td><td>${money(p.salary)}</td>
           <td>${o > limit ? '<span class="small muted">exige time maior</span>' : `<button class="sm" data-do="${sel ? 'unpick' : 'pick'}" data-arg="${p.id}" ${!sel && d.picks.length >= 5 ? 'disabled' : ''}>${sel ? 'Tirar' : 'Contratar'}</button>`}</td></tr>`; }).join('')}
         </table></div></div>
     </div>`;
@@ -147,7 +148,7 @@
   const identity = () => {
     const d = UI.draft, cost = d.picks.reduce((t, id) => t + d.st.players[id].salary, 0);
     app.querySelector('.badge.lg').textContent = d.tag || '???';
-    app.querySelector('[data-do=found]').disabled = !(d.picks.length === 5 && d.name && d.tag && C.CREATE_BUDGET - cost >= 200000);
+    app.querySelector('[data-do=found]').disabled = !(d.picks.length === 5 && d.name && d.tag && C.createBudget(d.diff) - cost >= 200000);
   };
   A.cName = v => { UI.draft.name = v.trim(); identity(); };
   A.cTag = v => { UI.draft.tag = v.trim().toUpperCase(); identity(); };
@@ -155,17 +156,29 @@
   A.cRole = v => { UI.draft.role = v; render(); };
   A.pick = id => { UI.draft.picks.push(id); render(); };
   A.unpick = id => { UI.draft.picks = UI.draft.picks.filter(x => x !== id); render(); };
-  A.found = () => { const d = UI.draft; C.createTeam(d.st, d, d.picks, d.coach); UI.st = d.st; save(); UI.tab = 'central'; go('game'); };
+  A.found = () => { const d = UI.draft; C.createTeam(d.st, d, d.picks, d.coach, d.diff); UI.st = d.st; save(); UI.tab = 'central'; go('game'); };
+
+  A.diff = v => { UI.draft.diff = v; render(); };
+  const diffPicker = d => `<div class="panel" style="margin-bottom:14px"><div class="row"><span class="cond">Dificuldade</span>${Object.entries(C.DIFFS).map(([k, v]) => `<button class="sm ${d.diff === k ? 'on' : ''}" data-do="diff" data-arg="${k}">${v.name}</button>`).join('')}</div><p class="small muted" style="margin-top:6px">${C.DIFFS[d.diff].desc}</p></div>`;
+  const flag = p => p.flag && p.flag !== 'un' ? `<span class="tag">${esc(p.flag.toUpperCase())}</span>` : '';
+  const nickCell = p => `<b>${esc(p.nick)}</b> ${flag(p)}${p.real ? '' : ' <span class="tag">fictício</span>'}`;
+  /* no Extremo, a nota de quem não é do seu time é só uma estimativa de olheiro */
+  const scouting = p => !!(UI.st && C.diff(UI.st).real && !C.user(UI.st).roster.includes(p.id));
+  const rate = p => { if (!scouting(p)) return C.ovr(p); const low = C.ovr(p) - 1 - (+p.id.slice(1) % 4); return `${low}–${low + 5}`; };
+  const past = p => p.stats ? `${p.stats[0].toFixed(2)} <span class="small muted">/ ${p.stats[1]}</span>` : '<span class="muted">–</span>';
+  const force = id => { const s = C.strength(UI.st, id); return C.diff(UI.st).real && id !== UI.st.userTeam ? '~' + Math.round(s / 3) * 3 : s.toFixed(1); };
+  Object.assign(UI, { rate, force });
 
   /* ---------- jogo ---------- */
   const TABS = [['central', 'Central'], ['elenco', 'Elenco'], ['mercado', 'Mercado'], ['treino', 'Treino'], ['torneio', 'Torneio'], ['circuito', 'Circuito'], ['taticas', 'Táticas'], ['historia', 'Histórico']];
   function renderGame() {
     const st = UI.st, t = C.user(st);
     const views = { central, elenco, mercado, treino, torneio, circuito, taticas, historia };
-    app.innerHTML = `<header>${badge(t)}<div><div class="name">${esc(t.name)}</div><div class="small muted">${esc(st.coach)} · ${REGIONS[t.region]} · ${st.year}</div></div>
+    app.innerHTML = `<header>${badge(t)}<div><div class="name">${esc(t.name)}</div><div class="small muted">${esc(st.coach)} · ${REGIONS[t.region]} · ${st.year} · ${C.diff(st).name}</div></div>
       <div class="stat"><b class="${st.money < 0 ? 'red' : 'teal'}">${money(st.money)}</b><span>caixa</span></div>
       <div class="stat"><b>${C.strength(st, t.id).toFixed(1)}</b><span>força</span></div>
       <div class="stat"><b>${t.points}</b><span>pontos VCT</span></div>
+      <div class="stat"><b class="gold">${money(C.squadValue(st, t.id))}</b><span>valor do elenco</span></div>
       <nav>${TABS.map(([k, v]) => `<button class="${UI.tab === k ? 'on' : ''}" data-do="tab" data-arg="${k}">${v}</button>`).join('')}<button data-do="quit">Sair</button></nav></header>
       <div class="wrap">${views[UI.tab]()}</div>`;
   }
@@ -199,8 +212,8 @@
         const losses = stage.t.losses[st.userTeam] || 0;
         main = `<div class="cond red">${info.title} · ${stage.t.label}${m.title ? ' · Final' : ''}</div>
           <div class="vs">${badge(a, true)}<div><div class="disp">${esc(a.name)}<br><span class="red">VS</span><br>${esc(b.name)}</div></div>${badge(b, true)}</div>
-          <p class="muted" style="text-align:center">MD${m.bo} · derrotas na chave: ${losses}/${stage.t.lives} · força ${C.strength(st, a.id).toFixed(1)} x ${C.strength(st, b.id).toFixed(1)}<br>
-          Adversário: ${C.starters(st, b.id).map(p => `${esc(p.nick)} (${C.ovr(p)})`).join(', ')}</p>
+          <p class="muted" style="text-align:center">MD${m.bo} · derrotas na chave: ${losses}/${stage.t.lives} · força ${force(a.id)} x ${force(b.id)}<br>
+          Adversário: ${C.starters(st, b.id).map(p => `${esc(p.nick)} (${rate(p)})`).join(', ')}</p>
           <div class="row" style="justify-content:center;margin-top:14px"><button class="primary" data-do="startMatch">Jogar como técnico</button><button data-do="quickMatch">Simular resultado</button></div>`;
       }
     }
@@ -241,14 +254,14 @@
   function elenco() {
     const st = UI.st, me = C.user(st), ps = C.roster(st, me.id);
     return `<h2>Elenco</h2><div class="panel scroll"><table>
-      <tr><th></th><th>Nota</th><th>Jogador</th><th>Função</th><th>Id.</th><th>Mira</th><th>Util</th><th>Leitura</th><th>Clutch</th><th>Moral</th><th>Forma</th><th>Rating</th><th>Salário</th><th>Contr.</th><th>Ações</th></tr>
-      ${ps.map((p, i) => `<tr class="${i < 5 ? 'me' : ''}"><td class="cond">${i < 5 ? 'Titular' : 'Reserva'}</td><td class="ovr">${C.ovr(p)}</td><td><b>${esc(p.nick)}</b> ${p.igl ? '<span class="tag">IGL</span>' : ''} ${stars(p)}<div class="small muted">${p.pool.join(', ')}</div></td>
-        <td>${ROLES[p.role]}</td><td>${p.age}</td><td>${p.attrs.aim}</td><td>${p.attrs.util}</td><td>${p.attrs.sense}</td><td>${p.attrs.clutch}</td><td>${Math.round(p.morale)}</td>
-        <td class="${p.form > 0.5 ? 'teal' : p.form < -0.5 ? 'red' : ''}">${p.form > 0.5 ? '▲' : p.form < -0.5 ? '▼' : '–'}</td><td>${p.career.maps ? (p.career.ratingSum / p.career.maps).toFixed(2) : '–'}</td><td>${money(p.salary)}</td><td>${p.contract}a</td>
-        <td>${i >= 5 ? `<select data-change="promote" data-arg="${i}" aria-label="Promover ${esc(p.nick)}"><option value="">Titular no lugar de…</option>${ps.slice(0, 5).map((q, j) => `<option value="${i},${j}">${esc(q.nick)}</option>`).join('')}</select>` : ''}
-          <button class="sm" data-do="igl" data-arg="${p.id}" ${p.igl ? 'disabled' : ''}>IGL</button> <button class="sm" data-do="renew" data-arg="${p.id}">Renovar</button> <button class="sm" data-do="release" data-arg="${p.id}">Dispensar</button></td></tr>`).join('')}
+      <tr><th></th><th>Nota</th><th>Jogador</th><th>Função</th><th>Id.</th><th title="Mira · Utilitários · Leitura · Clutch">Mir·Uti·Lei·Clu</th><th>Moral</th><th>Forma</th><th>Rating</th>${C.diff(st).real ? '<th>Cansaço</th>' : ''}<th>2026 R/ACS</th><th>Valor</th><th>Salário</th><th>Contr.</th><th>Ações</th></tr>
+      ${ps.map((p, i) => `<tr class="${i < 5 ? 'me' : ''}"><td class="cond">${i < 5 ? 'Titular' : 'Reserva'}</td><td class="ovr">${C.ovr(p)}</td><td>${nickCell(p)} ${p.igl ? '<span class="tag">IGL</span>' : ''} ${stars(p)}<div class="small muted">${p.pool.join(', ')}</div></td>
+        <td>${ROLES[p.role]}</td><td>${p.age}</td><td>${p.attrs.aim}·${p.attrs.util}·${p.attrs.sense}·${p.attrs.clutch}</td><td>${Math.round(p.morale)}</td>
+        <td class="${p.form > 0.5 ? 'teal' : p.form < -0.5 ? 'red' : ''}">${p.form > 0.5 ? '▲' : p.form < -0.5 ? '▼' : '–'}</td><td>${p.career.maps ? (p.career.ratingSum / p.career.maps).toFixed(2) : '–'}</td>${C.diff(st).real ? `<td class="${p.fatigue > 40 ? 'red' : ''}">${Math.round(p.fatigue || 0)}</td>` : ''}<td>${past(p)}</td><td class="gold">${money(C.value(p))}</td><td>${money(p.salary)}</td><td>${p.contract}a</td>
+        <td class="acts">${i >= 5 ? `<select data-change="promote" data-arg="${i}" aria-label="Promover ${esc(p.nick)}"><option value="">Titular no lugar de…</option>${ps.slice(0, 5).map((q, j) => `<option value="${i},${j}">${esc(q.nick)}</option>`).join('')}</select>` : ''}
+          <button class="sm" data-do="igl" data-arg="${p.id}" ${p.igl ? 'disabled' : ''}>IGL</button> <button class="sm" data-do="renew" data-arg="${p.id}">Renovar</button> <button class="sm" data-do="release" data-arg="${p.id}">Dispensar</button> <button class="sm" data-do="sell" data-arg="${p.id}" ${windowOpen(st) ? '' : 'disabled'} title="Proposta: ${money(C.offer(st, p.id))}">Vender ${money(C.offer(st, p.id))}</button></td></tr>`).join('')}
     </table></div>
-    <div class="panel" style="margin-top:16px"><h3>Time</h3><p>Entrosamento <b>${Math.round(me.teamwork)}</b> · folha anual <b>${money(C.payroll(st, me.id))}</b></p>
+    <div class="panel" style="margin-top:16px"><h3>Time</h3><p>Entrosamento <b>${Math.round(me.teamwork)}</b>${C.diff(st).real ? ` · jogadores fora do idioma principal: <b>${C.outsiders(C.starters(st, me.id))}</b>` : ''} · folha anual <b>${money(C.payroll(st, me.id))}</b></p>
       <div class="row" style="margin-top:8px">${MAPS.map(m => `<span class="tag">${m.name} <b class="teal">${Math.round(me.mapProf[m.id])}</b></span>`).join('')}</div>
       <div class="row" style="margin-top:14px"><button class="sm" data-do="copySave">Copiar save</button>${/^(file:)$/.test(location.protocol) || location.hostname === 'localhost' ? '<button class="sm" data-do="export">Baixar save</button>' : ''}</div></div>`;
   }
@@ -262,6 +275,7 @@
     try { navigator.clipboard.writeText(JSON.stringify(UI.st)).then(() => toast('Save copiado. Cole em um arquivo de texto para guardar.'), fail); }
     catch (e) { fail(); }
   };
+  A.sell = (id, btn) => { if (armed(btn, 'Vender mesmo?')) act(C.sell)(id); };
   A.export = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(UI.st)], { type: 'application/json' }));
@@ -278,8 +292,8 @@
       <div class="row" style="margin:10px 0">${[['free', 'Sem time'], ['clubs', 'De outros times']].map(([k, v]) => `<button class="sm ${f.src === k ? 'on' : ''}" data-do="mSrc" data-arg="${k}">${v}</button>`).join('')}
         <select data-change="mRole" aria-label="Função"><option value="all">Todas as funções</option>${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${f.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
         <input placeholder="Buscar nick" value="${esc(f.q)}" data-change="mQ" aria-label="Buscar"></div>
-      <div class="panel scroll"><table><tr><th>Nota</th><th>Jogador</th><th>Função</th><th>Id.</th><th>Potencial</th><th>Time</th><th>Salário</th><th>Multa</th><th></th></tr>
-      ${list.map(p => { const t = C.teamOf(st, p.id); return `<tr><td class="ovr">${C.ovr(p)}</td><td>${esc(p.nick)}</td><td>${ROLES[p.role]}</td><td>${p.age}</td><td>${stars(p)}</td><td>${t ? nameCell(st, t.id) : '<span class="muted">Livre</span>'}</td><td>${money(p.salary)}</td><td>${t ? money(C.buyout(p)) : '–'}</td><td><button class="sm" data-do="sign" data-arg="${p.id}" ${open ? '' : 'disabled'}>Contratar</button></td></tr>`; }).join('')}
+      <div class="panel scroll"><table><tr><th>Nota</th><th>Jogador</th><th>Função</th><th>Id.</th><th>Potencial</th><th>Time</th><th>2026 R/ACS</th><th>Valor</th><th>Salário</th><th>Multa</th><th></th></tr>
+      ${list.map(p => { const t = C.teamOf(st, p.id); return `<tr><td class="ovr">${rate(p)}</td><td>${nickCell(p)}</td><td>${ROLES[p.role]}</td><td>${p.age}</td><td>${C.diff(st).real ? '<span class="muted">?</span>' : stars(p)}</td><td>${t ? nameCell(st, t.id) : '<span class="muted">Livre</span>'}</td><td>${past(p)}</td><td class="gold">${money(C.value(p))}</td><td>${money(p.salary)}</td><td>${t ? money(C.buyout(st, p)) : '–'}</td><td><button class="sm" data-do="sign" data-arg="${p.id}" ${open ? '' : 'disabled'}>Contratar</button></td></tr>`; }).join('')}
       </table></div>`;
   }
   A.mSrc = v => { UI.filter.src = v; render(); };
@@ -318,7 +332,7 @@
   function circuito() {
     const st = UI.st;
     return `<h2>Circuito</h2><p class="muted">Os 4 times com mais pontos de cada região vão ao Champions. A pontuação é uma regra do jogo.</p><div class="grid g2" style="margin-top:12px">
-      ${Object.entries(REGIONS).map(([r, name]) => `<div class="panel scroll"><h3>${name}</h3><table><tr><th>#</th><th>Time</th><th>Força</th><th>Pts</th></tr>${C.byPoints(st, C.regionTeams(st, r)).map((id, i) => `<tr class="${id === st.userTeam ? 'me' : ''}"><td>${i + 1}</td><td title="${esc(C.starters(st, id).map(p => p.nick).join(', '))}">${nameCell(st, id)}</td><td>${C.strength(st, id).toFixed(0)}</td><td>${st.teams[id].points}</td></tr>`).join('')}</table></div>`).join('')}</div>`;
+      ${Object.entries(REGIONS).map(([r, name]) => `<div class="panel scroll"><h3>${name}</h3><table><tr><th>#</th><th>Time</th><th>Força</th><th>Pts</th></tr>${C.byPoints(st, C.regionTeams(st, r)).map((id, i) => `<tr class="${id === st.userTeam ? 'me' : ''}"><td>${i + 1}</td><td title="${esc(C.starters(st, id).map(p => p.nick).join(', '))}">${nameCell(st, id)}</td><td>${force(id)}</td><td>${st.teams[id].points}</td></tr>`).join('')}</table></div>`).join('')}</div>`;
   }
   function taticas() {
     const card = (t) => `<div class="panel"><h3>${t.name}</h3><p>${t.desc}</p></div>`;
