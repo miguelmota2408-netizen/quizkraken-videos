@@ -20,7 +20,9 @@
     try { localStorage.setItem(SAVE, JSON.stringify(UI.st)); }
     catch (e) { toast('Não foi possível salvar neste navegador. Use "Copiar save".'); }
   }
-  const readSave = () => { try { return JSON.parse(localStorage.getItem(SAVE)); } catch (e) { return null; } };
+  /* saves antigos não têm domínio dos mapas novos */
+  const upgrade = st => { if (st && st.teams) Object.values(st.teams).forEach(t => MAPS.forEach(m => { if (t.mapProf && t.mapProf[m.id] == null) t.mapProf[m.id] = 55; })); return st; };
+  const readSave = () => { try { return upgrade(JSON.parse(localStorage.getItem(SAVE))); } catch (e) { return null; } };
   Object.assign(UI, { esc, money, badge, toast, save });
 
   /* ---------- eventos ---------- */
@@ -56,6 +58,7 @@
         <button class="${s ? '' : 'primary'}" data-do="newPick">Assumir um time</button>
         <button data-do="newCreate">Criar time do zero</button>
         <button data-do="import">Importar save</button>
+        <button data-do="images">Imagens do jogo</button>
         <div id="imp" class="panel" hidden><input type="file" accept=".json" data-change="importFile" aria-label="Arquivo de save">
           <textarea id="impText" rows="3" placeholder="ou cole aqui o texto do save" aria-label="Texto do save"></textarea><button class="sm" data-do="importText">Carregar texto</button></div>
       </div>
@@ -65,7 +68,7 @@
   A.continue = () => { UI.st = readSave(); UI.tab = 'central'; go('game'); };
   const load = text => {
     try {
-      const st = JSON.parse(text);
+      const st = upgrade(JSON.parse(text));
       if (!st.teams || !st.players || !st.userTeam || !st.teams[st.userTeam]) throw 0;
       UI.st = st; save(); UI.tab = 'central'; go('game');
     } catch (e) { toast('Save inválido.'); }
@@ -179,7 +182,7 @@
       <div class="stat"><b>${C.strength(st, t.id).toFixed(1)}</b><span>força</span></div>
       <div class="stat"><b>${t.points}</b><span>pontos VCT</span></div>
       <div class="stat"><b class="gold">${money(C.squadValue(st, t.id))}</b><span>valor do elenco</span></div>
-      <nav>${TABS.map(([k, v]) => `<button class="${UI.tab === k ? 'on' : ''}" data-do="tab" data-arg="${k}">${v}</button>`).join('')}<button data-do="quit">Sair</button></nav></header>
+      <nav>${TABS.map(([k, v]) => `<button class="${UI.tab === k ? 'on' : ''}" data-do="tab" data-arg="${k}">${v}</button>`).join('')}<button data-do="images">Imagens</button><button data-do="quit">Sair</button></nav></header>
       <div class="wrap">${views[UI.tab]()}</div>`;
   }
   A.tab = k => { UI.tab = k; render(); window.scrollTo(0, 0); };
@@ -340,8 +343,9 @@
       <h3 style="margin-top:18px">Defesa</h3><div class="grid g3">${Object.values(E.DEF_TACTICS).map(card).join('')}</div>
       <h3 style="margin-top:18px">Economia</h3><div class="panel"><p>Vitória: $3.000. Derrotas seguidas: $1.900 e depois $2.400 ou $2.900. Abate: $200. Plant: $300 para cada atacante. Máximo $9.000.<br><b>Full</b> compra rifle e colete; <b>Força</b> gasta o que tiver; <b>Meia</b> compra SMG ou pistola forte; <b>Eco</b> guarda para o round seguinte.</p></div>
       <h3 style="margin-top:18px">Funções e composição</h3><div class="panel"><p><b>Duelista</b> abre espaço. <b>Controlador</b> solta fumaças. <b>Iniciador</b> busca informação. <b>Sentinela</b> segura flancos e sites. Jogar sem uma das quatro funções reduz o desempenho.</p></div>
-      <h3 style="margin-top:18px">Mapas</h3><div class="grid g3">${MAPS.map(m => `<div class="panel"><h3>${m.name}</h3><p class="small">${m.tip}<br><span class="muted">Fortes no jogo: ${m.meta.join(', ')}</span></p></div>`).join('')}</div>`;
+      <h3 style="margin-top:18px">Mapas</h3><p class="row" style="margin-bottom:10px"><span class="lbl">No veto</span>${[['todos', 'Todos os ' + MAPS.length], ['rotacao', 'Rotação competitiva (7)']].map(([v, l]) => `<button class="sm ${(UI.st.pool || 'todos') === v ? 'on' : ''}" data-do="pool" data-arg="${v}">${l}</button>`).join('')}</p><div class="grid g3">${MAPS.map(m => `<div class="panel"><h3>${m.name}</h3><p class="small">${m.tip}<br><span class="muted">Fortes no jogo: ${m.meta.join(', ')}</span></p></div>`).join('')}</div>`;
   }
+  A.pool = v => { UI.st.pool = v; save(); render(); };
   function historia() {
     const st = UI.st;
     return `<h2>Histórico</h2><div class="grid g2"><div class="panel scroll"><h3>Campeões</h3><table>${st.history.map(h => `<tr><td>${h.year}</td><td>${esc(h.event)}</td><td><b>${esc(h.champion)}</b></td><td class="small muted">${h.pos ? 'você: ' + h.pos + 'º' : ''}</td></tr>`).join('') || '<tr><td class="muted">Nada ainda.</td></tr>'}</table></div>
@@ -351,3 +355,4 @@
   UI.go = go;
   window.addEventListener('DOMContentLoaded', render);
 })(window);
+window.UI.actions.images = () => window.Imagens.open();

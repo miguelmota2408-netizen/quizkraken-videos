@@ -23,7 +23,7 @@
     Object.keys(m.nodes).forEach(k => (m.adj[k] = []));
     m.edges.split(' ').forEach(e => {
       const tp = e.includes('~'); // teleporte de mão única
-      const [x, y] = e.split(tp ? '~' : '-');
+      const [x, y] = e.split(/[-~^]/); // ^ = tirolesa: liga em linha reta
       if (tp) { m.adj[x].push(y); m.tp.push([x, y]); }
       else { m.adj[x].push(y); m.adj[y].push(x); }
     });
@@ -483,11 +483,19 @@
   }
 
   /* ---------- série ---------- */
-  function autoVeto(bo, prof) {
-    // prof: [ {mapId:valor}, {mapId:valor} ]
-    let pool = MAPS.map(m => m.id);
-    const picks = [], steps = [];
+  /* rotação competitiva atual; o padrão do jogo é vetar entre todos os mapas */
+  const ROTATION = ['abyss', 'bind', 'corrode', 'haven', 'lotus', 'summit', 'sunset'];
+  const poolIds = mode => (mode === 'rotacao' ? ROTATION.slice() : MAPS.map(m => m.id));
+  function vetoSeq(bo, size) {
     const seq = bo === 1 ? ['b0', 'b1', 'b0', 'b1', 'b0', 'b1'] : bo === 3 ? ['b0', 'b1', 'p0', 'p1', 'b0', 'b1'] : ['b0', 'b1', 'p0', 'p1', 'p0', 'p1'];
+    // com mais de 7 mapas, bans alternados antes do veto normal
+    return Array.from({ length: Math.max(0, size - 7) }, (_, i) => 'b' + (i % 2)).concat(seq);
+  }
+  function autoVeto(bo, prof, mode) {
+    // prof: [ {mapId:valor}, {mapId:valor} ]
+    let pool = poolIds(mode);
+    const picks = [], steps = [];
+    const seq = vetoSeq(bo, pool.length);
     seq.forEach(a => {
       const who = +a[1], type = a[0];
       const map = autoChoice(pool, type, prof[who], prof[1 - who]);
@@ -503,5 +511,5 @@
     return pool.map(id => [id, v(id)]).sort((a, b) => (type === 'p' ? b[1] - a[1] : a[1] - b[1]))[0][0];
   }
 
-  G.Engine = { rnd, setSeed, ri, pick, wpick, clamp, mapById, path, ATK_TACTICS, DEF_TACTICS, agentRole, autoComp, compInfo, createMatch, playRound, finishMatch, timeout, playerStats, autoVeto, autoChoice };
+  G.Engine = { rnd, setSeed, ri, pick, wpick, clamp, mapById, path, ATK_TACTICS, DEF_TACTICS, agentRole, autoComp, compInfo, createMatch, playRound, finishMatch, timeout, playerStats, autoVeto, autoChoice, vetoSeq, poolIds };
 })(typeof window !== 'undefined' ? window : globalThis);

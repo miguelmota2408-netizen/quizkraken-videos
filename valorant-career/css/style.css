@@ -90,3 +90,11 @@ canvas{width:100%;height:auto;max-height:72vh;aspect-ratio:1;display:block;margi
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}.banner{animation:none}}
 @media(max-width:800px){header{position:static}nav{margin-left:0}}
 [hidden]{display:none!important}
+
+/* imagens que o jogador adiciona */
+img.ag { width: 22px; height: 22px; vertical-align: middle; margin-right: 5px; border-radius: 3px; background: #243544; }
+.modal { position: fixed; inset: 0; background: rgba(8, 13, 18, .86); z-index: 40; overflow: auto; padding: 24px; }
+.modal > .panel { max-width: 680px; margin: 0 auto; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 14px; }
+.chips span { border: 1px solid rgba(236, 232, 225, .25); padding: 2px 8px; font-size: 13px; opacity: .55; }
+.chips span.ok { opacity: 1; border-color: var(--teal); color: var(--teal); }

@@ -14,10 +14,11 @@
     if (r.type !== 'match') return UI.render();
     const m = r.match, foe = m.a === st.userTeam ? m.b : m.a;
     const bo = m.bo;
+    const pool = E.poolIds(st.pool);
     S = {
       bo, meta: m, foe, teams: [C.engineTeam(st, st.userTeam), C.engineTeam(st, foe)], // 0 = você
-      pool: MAPS.map(x => x.id), maps: [], step: 0, score: [0, 0], idx: 0, results: [],
-      seq: bo === 1 ? ['b0', 'b1', 'b0', 'b1', 'b0', 'b1'] : bo === 3 ? ['b0', 'b1', 'p0', 'p1', 'b0', 'b1'] : ['b0', 'b1', 'p0', 'p1', 'p0', 'p1'],
+      pool, allMaps: pool.slice(), maps: [], step: 0, score: [0, 0], idx: 0, results: [],
+      seq: E.vetoSeq(bo, pool.length),
       vetoed: {}
     };
     UI.screen = 'match';
@@ -41,7 +42,7 @@
     const type = !done && S.seq[S.step][0];
     app.innerHTML = `<div class="wrap"><h2>Veto de mapas · MD${S.bo}</h2>
       <p>${done ? 'Veto encerrado. Ordem dos mapas: <b>' + S.maps.map(id => E.mapById(id).name).join(' → ') + '</b>' : `Sua vez: <b class="${type === 'b' ? 'red' : 'teal'}">${type === 'b' ? 'BANIR' : 'ESCOLHER'}</b> um mapa. Os números são o domínio de cada time.`}</p>
-      <div class="veto" style="margin:16px 0">${MAPS.map(m => {
+      <div class="veto" style="margin:16px 0">${MAPS.filter(m => S.allMaps.includes(m.id)).map(m => {
         const v = S.vetoed[m.id];
         const label = !v ? '' : v.type === 'd' ? 'Decisivo' : `${v.type === 'b' ? 'Banido' : 'Escolha'} · ${esc(S.teams[v.who].name)}`;
         return `<button class="${v ? (v.type === 'b' ? 'banned' : 'picked') : ''}" data-do="veto" data-arg="${m.id}" ${v || done ? 'disabled' : ''}>
@@ -65,7 +66,7 @@
     app.innerHTML = `<div class="wrap"><div class="cond red">Mapa ${S.idx + 1} · placar da série ${S.score[0]} x ${S.score[1]}</div><h2>${map.name}: composição</h2>
       <p class="muted">${map.tip} Agentes fortes aqui: ${map.meta.join(', ')}.</p>
       <div class="panel" style="margin:14px 0">${S.teams[0].players.map(p => `<div class="row between" style="margin-bottom:8px">
-        <span><span class="ovr">${C.ovr(p)}</span> <b>${esc(p.nick)}</b> <span class="tag">${ROLES[p.role]}</span> <span class="small muted">prefere ${p.pool.join(', ')}</span></span>
+        <span><span class="ovr">${C.ovr(p)}</span> ${G.Imagens.icon(S.comp[p.id])} <b>${esc(p.nick)}</b> <span class="tag">${ROLES[p.role]}</span> <span class="small muted">prefere ${p.pool.join(', ')}</span></span>
         <select data-change="agent" data-pid="${p.id}" aria-label="Agente de ${esc(p.nick)}">${Object.entries(AGENTS).map(([r, list]) => `<optgroup label="${ROLES[r]}">${list.map(a => `<option ${S.comp[p.id] === a ? 'selected' : ''}>${a}</option>`).join('')}</optgroup>`).join('')}</select></div>`).join('')}
         <p>Ajuste da composição: <b class="${info.bonus < 0 ? 'red' : 'teal'}">${info.bonus > 0 ? '+' : ''}${info.bonus.toFixed(1)}</b> ${info.notes.map(n => `<span class="red small">· ${n}</span>`).join(' ')}</p></div>
       <button class="primary" data-do="startMap">Entrar no servidor</button></div>`;
@@ -130,7 +131,7 @@
           dead = seen.some(e => e.victim === x.p.nick);
         }
         const ult = x.ult >= x.ultCost ? '<span class="gold">ULT</span>' : `ult ${Math.min(x.ult, x.ultCost)}/${x.ultCost}`;
-        return `<div class="pl ${i ? 'foe' : ''} ${dead ? 'dead' : ''}"><b>${esc(x.p.nick)} <span class="muted small">${x.agent}</span></b><span class="k">${k}/${d}/${a}</span>
+        return `<div class="pl ${i ? 'foe' : ''} ${dead ? 'dead' : ''}"><b>${G.Imagens.icon(x.agent)}${esc(x.p.nick)} <span class="muted small">${x.agent}</span></b><span class="k">${k}/${d}/${a}</span>
           <span class="small muted">${WEAPONS[w].name}${armor === 2 ? ' · colete pesado' : armor ? ' · colete leve' : ''} · ${ult}</span><span class="small" style="text-align:right">$${credits}</span></div>`;
       }).join('');
     });
@@ -267,7 +268,7 @@
       C.advance(st); UI.save();
     }
     const table = i => `<div class="panel scroll"><h3 style="color:${COLORS[i]}">${esc(S.teams[i].name)}</h3><table><tr><th>Jogador</th><th>Agente</th><th>K/D/A</th><th>ACS</th><th>FK</th><th>Clutch</th><th>Rating</th></tr>
-      ${E.playerStats(m, i).map(p => `<tr><td><b>${esc(p.nick)}</b></td><td>${p.agent}</td><td>${p.k}/${p.d}/${p.a}</td><td>${p.acs}</td><td>${p.fk}</td><td>${p.clutches}</td><td class="${p.rating >= 1 ? 'teal' : 'red'}">${p.rating.toFixed(2)}</td></tr>`).join('')}</table></div>`;
+      ${E.playerStats(m, i).map(p => `<tr><td><b>${esc(p.nick)}</b></td><td>${G.Imagens.icon(p.agent)}${p.agent}</td><td>${p.k}/${p.d}/${p.a}</td><td>${p.acs}</td><td>${p.fk}</td><td>${p.clutches}</td><td class="${p.rating >= 1 ? 'teal' : 'red'}">${p.rating.toFixed(2)}</td></tr>`).join('')}</table></div>`;
     app.innerHTML = `<div class="wrap"><div class="cond muted">${S.results.map(r => `${r.map} ${r.score[0]}-${r.score[1]}`).join(' · ')}</div>
       <h2>${over ? (S.score[0] > S.score[1] ? 'Vitória na série' : 'Derrota na série') : 'Fim do mapa'} ${S.score[0]} x ${S.score[1]}</h2>
       <div class="grid g2">${table(0)}${table(1)}</div>

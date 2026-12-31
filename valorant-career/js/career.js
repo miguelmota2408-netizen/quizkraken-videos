@@ -250,7 +250,7 @@
     });
   }
   function simSeries(st, a, b, bo) {
-    const veto = E.autoVeto(bo, [st.teams[a].mapProf, st.teams[b].mapProf]);
+    const veto = E.autoVeto(bo, [st.teams[a].mapProf, st.teams[b].mapProf], st.pool);
     const need = Math.ceil(bo / 2), score = [0, 0], maps = [];
     const ta = engineTeam(st, a), tb = engineTeam(st, b);
     for (const id of veto.maps) {
