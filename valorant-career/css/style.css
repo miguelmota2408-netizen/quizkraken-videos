@@ -125,7 +125,8 @@ img.face { width: 100%; aspect-ratio: 1; object-fit: cover; background: #243544;
 .rounds td:first-child, .rounds th:first-child { text-align: left; }
 .tut { max-width: 560px !important; margin-top: 12vh !important; }
 .tut p { font-size: 17px; margin-bottom: 20px; }
-.timeline { flex-wrap: wrap; }
+.timeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+td.ovr { display: table-cell; white-space: nowrap; }
 .nw { white-space: nowrap; }
 .cal td { white-space: normal; }
 .cal td:first-child { white-space: nowrap; }

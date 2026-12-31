@@ -1,28 +1,38 @@
 # Pesquisa (31/12/2026)
 
-Primeiro por busca na web; depois os elencos foram **conferidos nas páginas de time do vlr.gg** (31/12/2026).
-O formato do circuito, os mapas e os agentes vêm dos resumos de busca.
+Elencos e estatísticas vêm das páginas do vlr.gg. Circuito, mapas, agentes e idades vêm de resumos de busca.
 
 ## Circuito 2027
 - 32 parceiros, 8 por região. Kickoff com 12 times (8 parceiros + 4 das classificatórias; na China a divisão é outra).
 - Kickoff → Masters Seoul → Cup 1 → Masters València → Cup 2 → Champions Austin.
+- Esports World Cup 2027 confirmada com Valorant; sem datas anunciadas, a posição no calendário é escolha do jogo.
+- Não há liga Challengers em 2027. As 13 do jogo usam nomes e times de 2026, porque o projeto pede tier 2.
+- Cidades e datas do Cup 2, formatos, premiações e pontos são estimativas.
 - Mapas na rotação: Abyss, Bind, Corrode, Haven, Lotus, Summit, Sunset (a rotação deve mudar em janeiro).
 - 30 agentes; o mais novo é Hush (duelista).
 
 ## Elencos (temporada 2026)
-- Origem: estatísticas dos 15 eventos principais de 2026 no vlr.gg (Kickoffs, Masters, Stages e Champions).
+- Origem: estatísticas dos eventos principais e dos Challengers de 2026 no vlr.gg.
 - Cada jogador fica no último time pelo qual jogou; titulares são os cinco com mais rounds no último evento do time.
-- **Nota**: rating médio do ano, com bônus para eventos internacionais. **Função e agentes**: os que de fato jogou.
-- **Estimativas**: idade (o site não informa; sem referência, 22), capitão (IGL), salário e valor de mercado.
-  Capitães conferidos por busca: erde, vora, Jamppi, Avez, nAts, xavi8k, Francis, SiuFatBB, K1ra e WsLeo.
-  Os demais são estimativa. O Wikidata recusou as consultas de datas de nascimento (limite de pedidos).
+- **Nota**: rating médio do ano, com bônus para eventos internacionais e escala menor no tier 2.
+  **Função e agentes**: os que de fato jogou.
+- **Capitães** conferidos por busca: erde, vora, Jamppi, Avez, nAts, xavi8k, Francis, SiuFatBB, K1ra e WsLeo.
+  Os demais são estimativa.
+- Dez times de Challengers ficaram de fora por não terem cinco jogadores com dados.
 - Parceiros seguem a lista de 2027. Crazy Raccoon, GAM e Weibo ficam de fora porque não aparecem nos eventos de 2026.
 - Jovens marcados como "fictício" são gerados pelo jogo para repor o mercado.
 
+## Idades
+- Buscadas por nick, em 31/12/2026. Datas em `tools/nascimentos.txt`; o jogo usa 2026 menos o ano de nascimento.
+- Data encontrada: 249 de 255 no primeiro escalão, 240 de 505 no Challengers e 45 de 55 agentes livres.
+- Sem data: média das idades conhecidas do time. Em 21 times do Challengers não há nenhuma; aí a idade é um valor
+  fixo entre 18 e 23. Agentes livres usam a média geral. Todas essas aparecem com `~`.
+- Quase todas vêm de um site só (Esports Charts, eGamersWorld ou ProSettings), sem segunda conferência.
+
 ## Mapas
-- Ascent, Breeze, Fracture, Icebox, Pearl e Split entraram além dos sete da rotação.
-- As posições de sites e rotas foram medidas sobre minimapas e nomes de lugares publicados no Hugging Face
-  (`snowccat/valorant-ai`, `naithai/valorant-minimap-coach`). Nenhuma imagem deles faz parte do jogo.
+- Doze minimapas reais, lidos para gerar sites e rotas (`tools/gerar_rotas.js`). Imagens e nomes de lugares:
+  `snowccat/valorant-ai` e `naithai/valorant-minimap-coach`, no Hugging Face.
+- As imagens não vão para o repositório. O Valoplant não foi usado: o site é bloqueado no ambiente de trabalho.
 - Sem fonte para Summit: o esquema dele é inventado.
 
 ## Principais fontes
@@ -33,3 +43,5 @@ O formato do circuito, os mapas e os agentes vêm dos resumos de busca.
 - https://dotesports.com/valorant/news/vct-2027-roadmap
 - https://www.hotspawn.com/valorant/news/valorant-map-pool
 - https://www.vlr.gg (páginas de evento e de time)
+- https://escharts.com/players, https://egamersworld.com/valorant e https://prosettings.net/players (idades)
+- https://esportsworldcup.com/en/news/valorant-returns-to-ewc27

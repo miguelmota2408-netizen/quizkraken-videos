@@ -144,6 +144,10 @@ for t in json.load(open(sys.argv[4], encoding='utf-8')):
     out.append(dict(id=tid, name=t['name'], tag=t['tag'][:5], region=t['reg'], color=color, tier=2, lg=t['lg'], roster=ros))
 
 avg = lambda v: round(sum(v) / len(v)) if v else None
+for t in out:  # o wezzy com data conhecida é o do Beşiktaş, não o do T1 Academy
+    for p in t['roster']:
+        if p['n'] == 'wezzy' and t['region'] != 'EMEA':
+            p['a'] = None
 for t in out:
     team = avg([p['a'] for p in t['roster'] if p['a']])
     for p in t['roster']:  # time sem nenhuma data conhecida: estimativa entre 18 e 23
