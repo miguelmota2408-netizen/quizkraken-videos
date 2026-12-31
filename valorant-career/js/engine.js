@@ -1,0 +1,506 @@
+/* Motor de partida: rounds simulados segundo a segundo sobre o grafo do mapa.
+ * Sem DOM, para rodar também no Node (testes). */
+(function (G) {
+  'use strict';
+  const { AGENTS, MAPS, WEAPONS } = G.DATA;
+
+  /* ---------- aleatoriedade com semente ---------- */
+  let seed = (Date.now() % 2147483647) || 1;
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const setSeed = s => { seed = (Math.abs(Math.floor(s)) % 2147483646) + 1; };
+  const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  const wpick = (items, w) => {
+    let t = w.reduce((s, x) => s + x, 0) * rnd();
+    for (let i = 0; i < items.length; i++) if ((t -= w[i]) <= 0) return items[i];
+    return items[items.length - 1];
+  };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  /* ---------- grafo dos mapas ---------- */
+  MAPS.forEach(m => {
+    m.adj = {}; m.tp = [];
+    Object.keys(m.nodes).forEach(k => (m.adj[k] = []));
+    m.edges.split(' ').forEach(e => {
+      const tp = e.includes('~'); // teleporte de mão única
+      const [x, y] = e.split(tp ? '~' : '-');
+      if (tp) { m.adj[x].push(y); m.tp.push([x, y]); }
+      else { m.adj[x].push(y); m.adj[y].push(x); }
+    });
+    m.sites = ['A', 'B', 'C'].filter(s => m.nodes[s]);
+  });
+  const mapById = id => MAPS.find(m => m.id === id);
+
+  function path(m, from, to, avoid) {
+    if (from === to) return [];
+    const prev = { [from]: null }, q = [from];
+    while (q.length) {
+      const n = q.shift();
+      for (const x of m.adj[n]) {
+        if (x in prev || (avoid && avoid.includes(x) && x !== to)) continue;
+        prev[x] = n;
+        if (x === to) { const p = [to]; let c = n; while (c !== from) { p.unshift(c); c = prev[c]; } return p; }
+        q.push(x);
+      }
+    }
+    return avoid ? path(m, from, to) : [];
+  }
+
+  /* ---------- táticas ---------- */
+  const ATK_TACTICS = {
+    default: { name: 'Padrão', desc: 'Espalha, colhe informação e fecha no site mais fraco. Bom contra defesa agressiva.' },
+    exec: { name: 'Execução', desc: 'Entrada coordenada com utilitários. Forte contra âncoras, exige utilitários.' },
+    rush: { name: 'Rush', desc: 'Todos juntos, rápido. Pega a defesa desmontada; ótimo em eco.' },
+    split: { name: 'Split', desc: 'Entra no site por dois caminhos ao mesmo tempo.' },
+    fake: { name: 'Fake', desc: 'Finge um site e vai no outro. Pune quem roda cedo ou faz stack.' },
+    lurk: { name: 'Lurk', desc: 'Um jogador flanqueia enquanto o resto ataca. Depende de bom "sense".' }
+  };
+  const DEF_TACTICS = {
+    balanced: { name: 'Equilibrada', desc: 'Jogadores divididos entre os sites.' },
+    stack: { name: 'Stack', desc: 'Quatro no site escolhido. Tudo ou nada.' },
+    aggro: { name: 'Agressiva', desc: 'Disputa o mapa cedo. Pode render first blood ou custar caro.' },
+    retake: { name: 'Retake', desc: 'Cede o site e retoma juntos com utilitários.' }
+  };
+
+  /* ---------- composição ---------- */
+  const agentRole = a => Object.keys(AGENTS).find(r => AGENTS[r].includes(a));
+  function autoComp(players, map) {
+    const used = [], out = {};
+    const need = ['C', 'D', 'I', 'S'];
+    const order = [...players].sort((a, b) => (a.role === 'F') - (b.role === 'F'));
+    const roleOf = {};
+    order.forEach(p => {
+      let r = p.role;
+      const count = x => Object.values(roleOf).filter(v => v === x).length;
+      if (r === 'F') r = need.find(n => !count(n)) || (count('I') < 2 ? 'I' : 'D');
+      else if (count(r) >= (r === 'S' ? 1 : 2)) r = need.find(n => !count(n)) || 'I';
+      roleOf[p.id] = r;
+    });
+    need.forEach(n => { // garante as quatro funções
+      if (Object.values(roleOf).includes(n)) return;
+      const cand = order.filter(p => Object.values(roleOf).filter(v => v === roleOf[p.id]).length > 1).pop();
+      if (cand) roleOf[cand.id] = n;
+    });
+    players.forEach(p => {
+      const opts = AGENTS[roleOf[p.id]].filter(a => !used.includes(a));
+      const score = a => (map.meta.includes(a) ? 3 : 0) + (p.pool && p.pool.includes(a) ? 4 : 0) + rnd();
+      const best = opts.map(a => [a, score(a)]).sort((x, y) => y[1] - x[1])[0][0];
+      used.push(best); out[p.id] = best;
+    });
+    return out;
+  }
+  function compInfo(comp, map) {
+    const roles = Object.values(comp).map(agentRole);
+    const notes = []; let bonus = 0;
+    [['C', 'Sem controlador (sem fumaças)', -4], ['I', 'Sem iniciador (pouca informação)', -2.5], ['S', 'Sem sentinela (flancos abertos)', -2], ['D', 'Sem duelista (entrada fraca)', -2]]
+      .forEach(([r, txt, v]) => { if (!roles.includes(r)) { bonus += v; notes.push(txt); } });
+    const meta = Object.values(comp).filter(a => map.meta.includes(a)).length;
+    bonus += meta * 0.5;
+    if (roles.filter(r => r === 'D').length > 2) { bonus -= 2; notes.push('Duelistas demais'); }
+    return { bonus, meta, notes };
+  }
+
+  /* ---------- partida ---------- */
+  /* team: { id, name, players:[5], comp, teamwork(0..100), mapProf, style } */
+  function createMatch(teamA, teamB, mapId, opts) {
+    const map = mapById(mapId);
+    const sides = [teamA, teamB].map((t, i) => {
+      const comp = Object.assign(autoComp(t.players, map), t.comp || {});
+      return {
+        team: t, idx: i, score: 0, halfScore: [0, 0], lossStreak: 0, timeouts: 2, boost: 0,
+        comp, info: compInfo(comp, map), history: [],
+        ps: t.players.map(p => ({
+          p, agent: comp[p.id], credits: 800, weapon: 'classic', armor: 0, ult: ri(0, 3),
+          ultCost: ri(6, 8), k: 0, d: 0, a: 0, dmg: 0, fk: 0, fd: 0, plants: 0, defuses: 0, clutches: 0, kastR: 0,
+          day: (rnd() - 0.5) * (6 - (p.consistency || 70) / 20) // forma do dia
+        }))
+      };
+    });
+    return { map, sides, round: 0, attacker: rnd() < 0.5 ? 0 : 1, over: false, winner: null, log: [], bo: opts && opts.bo };
+  }
+
+  const isPistol = m => m.round === 0 || m.round === 12;
+
+  function buy(m, side, policy) {
+    const s = m.sides[side], ps = s.ps;
+    if (m.round === 12 || m.round === 0) ps.forEach(x => { x.credits = 800; x.weapon = 'classic'; x.armor = 0; });
+    if (m.round >= 24) ps.forEach(x => { x.credits = 5000; x.weapon = 'classic'; x.armor = 0; });
+    const avg = ps.reduce((t, x) => t + x.credits + (x.weapon !== 'classic' ? WEAPONS[x.weapon].cost : 0), 0) / 5;
+    let mode = policy && policy !== 'auto' ? policy : null;
+    if (!mode) {
+      if (isPistol(m)) mode = 'pistol';
+      else if (avg >= 3700) mode = 'full';
+      else if (m.round === 11 || m.round === 23) mode = 'force';
+      else if (avg >= 2600 && (s.lossStreak === 0 || m.sides[1 - side].score >= 11)) mode = 'force';
+      else if (avg >= 2100) mode = 'half';
+      else mode = 'eco';
+    }
+    ps.forEach(x => {
+      const has = x.weapon !== 'classic';
+      const get = (w, armor) => {
+        const c = (x.weapon === w ? 0 : WEAPONS[w].cost) + Math.max(0, armor - x.armor) * 400 + (armor === 2 && x.armor < 2 ? 200 : 0);
+        if (x.credits < c) return false;
+        x.credits -= c; x.weapon = w; x.armor = Math.max(x.armor, armor); return true;
+      };
+      const rifle = rnd() < 0.62 ? 'vandal' : 'phantom';
+      if (mode === 'full') {
+        if (has && WEAPONS[x.weapon].power >= 1.05) { get(x.weapon, 2); return; }
+        const opper = x.agent === 'Jett' || x.agent === 'Chamber';
+        if (opper && get('op', 2)) return;
+        get(rifle, 2) || get('bulldog', 2) || get('spectre', 2) || get('spectre', 1) || get('sheriff', 1);
+      } else if (mode === 'force') {
+        if (has) { get(x.weapon, 2) || get(x.weapon, 1); return; }
+        get(rifle, 1) || get('bulldog', 1) || get('spectre', 2) || get('spectre', 1) || get('sheriff', 1) || get('ghost', 0);
+      } else if (mode === 'half') {
+        if (!has) get('spectre', 1) || get('sheriff', 1) || get('ghost', 0);
+      } else if (mode === 'pistol') {
+        rnd() < 0.45 ? get('classic', 1) : (get('ghost', 0) || get('classic', 0));
+      } else if (!has && x.credits > 2400 && rnd() < 0.5) get('sheriff', 0); // eco
+    });
+    return mode;
+  }
+
+  const aliveOf = (R, side) => R.units.filter(u => u.side === side && u.hp);
+
+  /* IA escolhe tática a partir do histórico do adversário. */
+  function aiAttack(m, side, mode) {
+    const map = m.map;
+    if (mode === 'eco') return { tactic: pick(['rush', 'rush', 'default', 'split']), site: pick(map.sites) };
+    const tactic = wpick(Object.keys(ATK_TACTICS), [30, 22, 12, 14, 12, 10]);
+    const enemy = m.sides[1 - side].history.filter(h => h.def === 'stack').slice(-3);
+    let w = map.sites.map(() => 1);
+    if (enemy.length) w = map.sites.map(s => enemy.filter(h => h.site === s).length ? 0.4 : 1.3);
+    return { tactic, site: wpick(map.sites, w) };
+  }
+  function aiDefense(m, side) {
+    const hist = m.sides[1 - side].history.filter(h => h.atk).slice(-6);
+    const map = m.map;
+    const counts = map.sites.map(s => 1 + hist.filter(h => h.site === s).length * 1.5);
+    const tactic = wpick(['balanced', 'stack', 'aggro', 'retake'], [55, map.sites.length === 3 ? 7 : 14, 18, 13]);
+    return { tactic, site: wpick(map.sites, counts) };
+  }
+
+  /* opts por lado: { tactic, site, buy } ; ausente = IA */
+  function playRound(m, orders, wantFrames) {
+    if (m.over) return null;
+    const map = m.map, atk = m.attacker, def = 1 - atk;
+    if (m.round === 12) m.sides.forEach(s => { s.lossStreak = 0; });
+    const modes = [0, 1].map(i => buy(m, i, orders && orders[i] && orders[i].buy));
+    const own = i => orders && orders[i] && orders[i].tactic ? orders[i] : null;
+    const aO = Object.assign({}, own(atk) || aiAttack(m, atk, modes[atk]));
+    const dO = Object.assign({}, own(def) || aiDefense(m, def));
+    if (!map.sites.includes(aO.site)) aO.site = pick(map.sites);
+    if (!map.sites.includes(dO.site)) dO.site = pick(map.sites);
+
+    const loadout = m.sides.map(s => s.ps.map(x => ({ w: x.weapon, armor: x.armor, k: x.k, d: x.d, a: x.a, credits: x.credits })));
+    const events = [], frames = [], kills = [];
+    const units = [];
+    const R = { units, events };
+    [atk, def].forEach(si => m.sides[si].ps.forEach((x, n) => {
+      const ultReady = x.ult >= x.ultCost;
+      if (ultReady) x.ult = 0;
+      const eco = x.weapon === 'classic' || WEAPONS[x.weapon].power < 0.8;
+      units.push({
+        x, side: si, n, hp: 1, node: si === atk ? 'a' : 'd', route: [], prog: 0, wait: 0, kills: 0, touched: false, traded: false,
+        util: (eco && !isPistol(m) ? 1 : 2) + (modes[si] === 'full' ? 1 : 0), ultOn: ultReady
+      });
+    }));
+    const attackers = units.slice(0, 5), defenders = units.slice(5);
+    const say = (t, type, text, extra) => events.push(Object.assign({ t, type, text }, extra));
+    attackers.concat(defenders).forEach(u => { if (u.ultOn) say(0, 'ult', `${u.x.p.nick} está com a ultimate pronta (${u.x.agent})`, { side: u.side }); });
+
+    /* quem carrega a spike */
+    const carrierOrder = [...attackers].sort((a, b) => (agentRole(a.x.agent) === 'D') - (agentRole(b.x.agent) === 'D'));
+    let carrier = carrierOrder[0];
+
+    const goto = (u, node, wait) => { u.route = path(map, u.node, node); u.goal = node; u.wait = wait || 0; u.prog = 0; };
+    const lanes = map.adj[aO.site].filter(n => n !== 'd' && map.adj[n].length > 0);
+    const otherSite = pick(map.sites.filter(s => s !== aO.site));
+    let hitTime = { default: ri(38, 55), exec: ri(22, 32), rush: ri(2, 5), split: ri(26, 36), fake: ri(34, 46), lurk: ri(26, 40) }[aO.tactic];
+    let target = aO.site, committed = false;
+    const entry = () => map.adj[target].filter(n => path(map, 'a', n, map.sites).length).sort((x, y) => path(map, 'a', x, map.sites).length - path(map, 'a', y, map.sites).length)[0] || target;
+    const lurker = aO.tactic === 'lurk' ? [...attackers].filter(u => u !== carrier).sort((a, b) => b.x.p.attrs.sense - a.x.p.attrs.sense)[0] : null;
+
+    /* posições iniciais */
+    const spread = () => map.adj.a;
+    attackers.forEach((u, i) => {
+      if (aO.tactic === 'rush') goto(u, entry(), i > 2 ? 1 : 0);
+      else if (aO.tactic === 'fake') goto(u, i < 2 || u === carrier ? spread()[i % spread().length] : map.adj[otherSite].find(n => n !== 'd' && path(map, 'a', n, map.sites).length) || 'a', 0);
+      else if (aO.tactic === 'split') {
+        const ways = map.adj[target].filter(n => n !== 'd' && n !== 'ct' && path(map, 'a', n, map.sites).length);
+        goto(u, ways.length ? ways[i % Math.min(2, ways.length)] : entry(), 4);
+      } else goto(u, pick(spread()), ri(0, 8));
+    });
+    /* defesa */
+    const sites = map.sites;
+    defenders.forEach((u, i) => {
+      let s = sites[i % sites.length];
+      if (dO.tactic === 'stack') s = i < 4 ? dO.site : pick(sites.filter(x => x !== dO.site));
+      else if (i >= sites.length * Math.floor(5 / sites.length)) s = dO.site;
+      u.anchor = s;
+      const front = map.adj[s].filter(n => n !== 'd');
+      if (dO.tactic === 'aggro' && i % 2 === 0) goto(u, pick(map.adj.a), 0);
+      else if (dO.tactic === 'retake') goto(u, map.adj[s].includes('d') ? 'd' : (map.adj[s].find(n => path(map, n, 'd').length <= 1) || s), 0);
+      else goto(u, rnd() < 0.55 ? s : pick(front.length ? front : [s]), 0);
+    });
+
+    let t = 0, planted = null, plantProg = 0, defuseProg = 0, spikeLoose = null, winner = null, how = '', firstBlood = false, rotated = false;
+    let clutcher = null;
+
+    const atkIdx = atk;
+    const teamMod = si => {
+      const s = m.sides[si], tm = s.team;
+      return s.info.bonus + ((tm.teamwork || 60) - 60) / 12 + ((tm.mapProf && tm.mapProf[map.id] || 60) - 60) / 14 + s.boost;
+    };
+    const mods = [teamMod(0), teamMod(1)];
+    const igl = si => { const c = m.sides[si].ps.find(x => x.p.igl); return c ? c.p.attrs.igl : 45; };
+    const iglDiff = (igl(0) - igl(1)) / 45;
+
+    const power = (u, foe, ctx) => {
+      const a = u.x.p.attrs, w = WEAPONS[u.x.weapon];
+      let v = a.aim * 0.55 + a.sense * 0.25 + a.util * 0.2;
+      v += u.x.day + mods[u.side] + (u.side === 0 ? iglDiff : -iglDiff);
+      v += (u.x.p.form || 0) * 0.6 + ((u.x.p.morale || 70) - 70) / 15;
+      const alive = aliveOf(R, u.side).length, foes = aliveOf(R, 1 - u.side).length;
+      if (alive === 1 && foes > 1) v += (a.clutch - 72) / 3;
+      let pw = Math.exp(v / 55) * w.power;
+      pw *= u.x.armor === 2 ? 1.22 : u.x.armor === 1 ? 1.12 : 1;
+      if (ctx.holding) pw *= 1.14;
+      if (ctx.util) pw *= 1.28;
+      if (u.ultOn) pw *= 1.3;
+      if (u.x.weapon === 'op' && ctx.holding) pw *= 1.12;
+      if (u.side === atkIdx) pw *= 1 + (map.atk - 0.485) * 3;
+      return pw;
+    };
+
+    const moving = u => u.route.length && u.wait <= 0;
+
+    function duel(a, b, node) {
+      const useUtil = u => {
+        if (u.util <= 0) return false;
+        const coordinated = (u.side === atk && (aO.tactic === 'exec' || aO.tactic === 'split') && committed) || (u.side === def && dO.tactic === 'retake' && planted);
+        if (rnd() < (coordinated ? 0.85 : 0.35) * (0.6 + u.x.p.attrs.util / 200)) { u.util--; return true; }
+        return false;
+      };
+      const aHold = !moving(a) && moving(b), bHold = !moving(b) && moving(a);
+      let pa = power(a, b, { holding: aHold, util: useUtil(a) });
+      let pb = power(b, a, { holding: bHold, util: useUtil(b) });
+      const rushing = aO.tactic === 'rush' && committed && t < 25;
+      if (rushing) { if (a.side === atk) pa *= 1.16; if (b.side === atk) pb *= 1.16; }
+      if (lurker && (a === lurker && moving(b))) pa *= 1.25;
+      if (lurker && (b === lurker && moving(a))) pb *= 1.25;
+      const [w, l] = rnd() < pa / (pa + pb) ? [a, b] : [b, a];
+      l.hp = 0; l.x.d++; w.x.k++; w.kills++; w.x.ult++; l.x.ult++;
+      w.x.credits = Math.min(9000, w.x.credits + 200);
+      w.x.dmg += ri(130, 165); l.x.dmg += ri(0, 90);
+      w.touched = true;
+      const hs = rnd() < 0.18 + w.x.p.attrs.aim / 400;
+      if (!firstBlood) { firstBlood = true; w.x.fk++; l.x.fd++; }
+      const mates = aliveOf(R, w.side).filter(u => u !== w);
+      if (mates.length && rnd() < 0.34) { pick(mates).x.a++; }
+      const prev = kills.filter(k => k.killer === l && t - k.t <= 4);
+      prev.forEach(k => (k.victim.traded = true));
+      kills.push({ t, killer: w, victim: l });
+      say(t, 'kill', `${w.x.p.nick} eliminou ${l.x.p.nick}`, { side: w.side, killer: w.x.p.nick, victim: l.x.p.nick, weapon: WEAPONS[w.x.weapon].name, hs, node, ka: w.x.agent, va: l.x.agent });
+      if (l === carrier && !planted) { spikeLoose = l.node; carrier = null; say(t, 'drop', 'A spike caiu', { side: atk }); }
+      /* sobrevivente fica com a arma melhor */
+      if (WEAPONS[l.x.weapon].power > WEAPONS[w.x.weapon].power + 0.15) w.x.weapon = l.x.weapon;
+      const la = aliveOf(R, l.side);
+      if (la.length === 1 && aliveOf(R, w.side).length >= 2 && !clutcher) { clutcher = la[0]; say(t, 'clutch', `${la[0].x.p.nick} está sozinho: 1v${aliveOf(R, w.side).length}`, { side: l.side }); }
+    }
+
+    const snapshot = () => frames.push({
+      t, planted: planted && planted.site, spike: planted ? planted.site : spikeLoose,
+      u: units.map(u => ({ side: u.side, hp: u.hp, node: u.node, next: u.route[0], prog: u.prog, carry: u === carrier, plant: (u === carrier && plantProg > 0) }))
+    });
+
+    while (winner === null) {
+      t++;
+      /* decisão de ataque */
+      if (!committed && (t >= hitTime || aliveOf(R, atk).length < 3)) {
+        committed = true;
+        if (aO.tactic === 'default' || aO.tactic === 'lurk') {
+          const known = defenders.filter(u => u.hp).map(u => u.anchor);
+          const weakest = [...sites].sort((x, y) => known.filter(k => k === x).length - known.filter(k => k === y).length)[0];
+          const sense = attackers.reduce((s, u) => s + u.x.p.attrs.sense, 0) / 5;
+          if (rnd() < (sense - 55) / 70) target = weakest;
+        }
+        aliveOf(R, atk).forEach((u, i) => { if (u !== lurker) goto(u, target, i > 1 ? 1 : 0); });
+        say(t, 'call', `${m.sides[atk].team.name} parte para o site ${target}`, { side: atk });
+        const n = aliveOf(R, atk).reduce((s, u) => s + (u.util > 0), 0);
+        if (n >= 2 && aO.tactic !== 'default') say(t, 'smoke', `Utilitários caem no ${target}`, { side: atk, node: target });
+      }
+      /* rotação da defesa */
+      if (!planted && !rotated && dO.tactic !== 'stack') {
+        const seen = defenders.some(u => u.hp && attackers.some(e => e.hp && (e.node === u.node || map.adj[u.node].includes(e.node))));
+        const fakeBait = aO.tactic === 'fake' && !committed && t > 14;
+        if (fakeBait && seen && rnd() < 0.2) {
+          rotated = true;
+          aliveOf(R, def).filter(u => u.anchor !== otherSite).slice(0, 2).forEach(u => goto(u, otherSite, 1));
+          say(t, 'call', `A defesa começa a rodar para o ${otherSite}`, { side: def });
+        } else if (committed && seen && rnd() < 0.3) {
+          rotated = true;
+          aliveOf(R, def).filter(u => u.anchor !== target).forEach((u, i) => { if (i < 2) goto(u, target, ri(1, 6)); });
+        }
+      }
+      /* movimento: ~3s por trecho */
+      units.forEach(u => {
+        if (!u.hp) return;
+        if (u.wait > 0) { u.wait--; return; }
+        if (!u.route.length) return;
+        u.prog += 0.34;
+        if (u.prog >= 1) { u.node = u.route.shift(); u.prog = 0; }
+      });
+      /* spike solta */
+      if (spikeLoose) {
+        const f = aliveOf(R, atk).find(u => u.node === spikeLoose);
+        if (f) { carrier = f; spikeLoose = null; say(t, 'drop', `${f.x.p.nick} recuperou a spike`, { side: atk }); if (committed) goto(f, target); }
+        else aliveOf(R, atk).slice(0, 1).forEach(u => { if (u.goal !== spikeLoose) goto(u, spikeLoose); });
+      }
+      /* duelos */
+      const A = aliveOf(R, atk), D = aliveOf(R, def);
+      const contacts = [];
+      A.forEach(a => D.forEach(d => {
+        const same = a.node === d.node;
+        const near = map.adj[a.node].includes(d.node) && !map.tp.some(([x, y]) => x === a.node && y === d.node);
+        if (same) contacts.push([a, d, 0.5]); else if (near) contacts.push([a, d, moving(a) || moving(d) ? 0.09 : 0.025]);
+      }));
+      const busy = new Set();
+      contacts.sort(() => rnd() - 0.5).forEach(([a, d, p]) => {
+        if (!a.hp || !d.hp || busy.has(a) || busy.has(d) || rnd() > p) return;
+        busy.add(a); busy.add(d); duel(a, d, d.node);
+      });
+
+      /* plant */
+      if (!planted && carrier && carrier.hp && sites.includes(carrier.node)) {
+        const site = carrier.node;
+        const contested = aliveOf(R, def).some(u => u.node === site);
+        if (!contested) {
+          plantProg++;
+          if (plantProg >= 4) {
+            planted = { site, at: t };
+            carrier.x.plants++; carrier.x.ult++; say(t, 'plant', `${carrier.x.p.nick} plantou no site ${site}`, { side: atk, node: site });
+            attackers.filter(u => u.hp).forEach((u, i) => { const n = map.adj[site].filter(x => x !== 'd'); goto(u, i % 2 ? site : pick(n.length ? n : [site]), 0); });
+            const delay = dO.tactic === 'retake' ? 5 : ri(0, 4);
+            aliveOf(R, def).forEach(u => goto(u, site, delay));
+            carrier = null;
+          }
+        } else plantProg = 0;
+      } else if (!planted) {
+        plantProg = 0;
+        if (carrier && carrier.hp && !carrier.route.length && committed && carrier.wait <= 0) goto(carrier, target);
+      }
+
+      /* ataque parado sem objetivo volta a avançar */
+      if (committed && !planted) aliveOf(R, atk).forEach(u => { if (!u.route.length && u.node !== target && u !== lurker && u.wait <= 0 && !spikeLoose) goto(u, target); });
+      if (lurker && lurker.hp && !planted && !lurker.route.length && t > hitTime + 8) goto(lurker, target);
+      if (!planted && t > 30) aliveOf(R, def).forEach(u => { if (!u.route.length && committed && rotated && u.node !== target && rnd() < 0.05) goto(u, target); });
+
+      /* defuse */
+      if (planted) {
+        const there = aliveOf(R, def).filter(u => u.node === planted.site);
+        const clear = !aliveOf(R, atk).some(u => u.node === planted.site);
+        aliveOf(R, def).forEach(u => { if (!u.route.length && u.node !== planted.site && u.wait <= 0) goto(u, planted.site); });
+        aliveOf(R, atk).forEach(u => { if (!u.route.length && u.node !== planted.site && rnd() < (defuseProg ? 0.5 : 0.04)) goto(u, planted.site); });
+        const timeLeft = 45 - (t - planted.at);
+        const desperate = timeLeft <= 8;
+        if (there.length && (clear || (desperate && rnd() < 0.3))) {
+          defuseProg++;
+          if (defuseProg === 1) say(t, 'call', `${there[0].x.p.nick} começa o defuse`, { side: def });
+          if (defuseProg >= 7) { there[0].x.defuses++; there[0].x.ult++; winner = def; how = 'defuse'; say(t, 'defuse', `${there[0].x.p.nick} desarmou a spike`, { side: def }); }
+        } else defuseProg = 0;
+      }
+
+      /* fim do round */
+      if (winner === null) {
+        const na = aliveOf(R, atk).length, nd = aliveOf(R, def).length;
+        if (!nd) { winner = atk; how = 'elim'; }
+        else if (planted) { if (t - planted.at >= 45) { winner = atk; how = 'boom'; say(t, 'boom', 'A spike explodiu', { side: atk }); } }
+        else if (!na) { winner = def; how = 'elim'; }
+        else if (t >= 100) { winner = def; how = 'time'; say(t, 'call', 'O tempo acabou', { side: def }); }
+      }
+      if (wantFrames) snapshot();
+    }
+
+    /* pós-round */
+    const loser = 1 - winner;
+    const W = m.sides[winner], L = m.sides[loser];
+    if (clutcher && clutcher.side === winner && clutcher.hp) { clutcher.x.clutches++; say(t, 'clutch', `CLUTCH de ${clutcher.x.p.nick}!`, { side: winner }); }
+    units.forEach(u => {
+      if (u.hp || u.kills || u.traded || rnd() < 0.12) u.x.kastR++;
+      if (u.kills >= 5) say(t, 'ace', `ACE de ${u.x.p.nick}!`, { side: u.side });
+    });
+    W.score++; W.halfScore[m.round < 12 ? 0 : 1]++;
+    L.lossStreak++; W.lossStreak = 0;
+    const lossPay = [1900, 1900, 2400, 2900][Math.min(3, L.lossStreak)];
+    units.forEach(u => {
+      const x = u.x;
+      if (u.side === winner) x.credits += 3000;
+      else x.credits += (u.side === atk && u.hp && !planted) || (u.side === def && u.hp && how === 'boom') ? 1000 : lossPay;
+      if (u.side === atk && planted) x.credits += 300;
+      x.credits = Math.min(9000, x.credits);
+      if (!u.hp) { x.weapon = 'classic'; x.armor = 0; } else x.armor = Math.min(x.armor, 1) || 0;
+    });
+    m.sides[atk].history.push({ atk: aO.tactic, site: target });
+    m.sides[def].history.push({ def: dO.tactic, site: dO.site });
+    m.sides.forEach(s => (s.boost *= 0.6));
+
+    const result = {
+      round: m.round + 1, winner, how, atk, events, frames, modes, loadout,
+      tactics: { atk: aO.tactic, def: dO.tactic, site: target }, seconds: t
+    };
+    m.log.push({ winner, how, atk });
+    m.round++;
+    result.score = [m.sides[0].score, m.sides[1].score];
+
+    const [s0, s1] = result.score;
+    if ((Math.max(s0, s1) >= 13 && Math.abs(s0 - s1) >= 2) || m.round >= 36) {
+      m.over = true; m.winner = s0 > s1 ? 0 : s1 > s0 ? 1 : (rnd() < 0.5 ? 0 : 1);
+      if (s0 === s1) m.sides[m.winner].score++;
+    } else if (m.round === 12) m.attacker = 1 - m.attacker;
+    else if (m.round >= 24) m.attacker = 1 - m.attacker;
+    return result;
+  }
+
+  function timeout(m, side) {
+    const s = m.sides[side];
+    if (s.timeouts <= 0 || m.over) return false;
+    s.timeouts--; s.lossStreak = Math.min(s.lossStreak, 1);
+    s.boost = 1.5 + (s.team.coach || 60) / 30;
+    return true;
+  }
+
+  function finishMatch(m) { while (!m.over) playRound(m); return m; }
+
+  function playerStats(m, side) {
+    const rounds = Math.max(1, m.round);
+    return m.sides[side].ps.map(x => {
+      const acs = (x.k * 205 + x.a * 55 + x.fk * 50 + x.dmg * 0.25) / rounds;
+      const rating = 0.35 + (x.k / rounds) * 0.55 - (x.d / rounds) * 0.3 + (x.a / rounds) * 0.2 + (x.fk - x.fd) / rounds * 0.35 + (x.kastR / rounds) * 0.55 + x.clutches * 0.012;
+      return { id: x.p.id, nick: x.p.nick, agent: x.agent, k: x.k, d: x.d, a: x.a, fk: x.fk, fd: x.fd, clutches: x.clutches, plants: x.plants, defuses: x.defuses, acs: Math.round(acs), rating: clamp(rating, 0.1, 2.5) };
+    }).sort((a, b) => b.acs - a.acs);
+  }
+
+  /* ---------- série ---------- */
+  function autoVeto(bo, prof) {
+    // prof: [ {mapId:valor}, {mapId:valor} ]
+    let pool = MAPS.map(m => m.id);
+    const picks = [], steps = [];
+    const seq = bo === 1 ? ['b0', 'b1', 'b0', 'b1', 'b0', 'b1'] : bo === 3 ? ['b0', 'b1', 'p0', 'p1', 'b0', 'b1'] : ['b0', 'b1', 'p0', 'p1', 'p0', 'p1'];
+    seq.forEach(a => {
+      const who = +a[1], type = a[0];
+      const map = autoChoice(pool, type, prof[who], prof[1 - who]);
+      pool = pool.filter(x => x !== map);
+      if (type === 'p') picks.push(map);
+      steps.push({ who, type, map });
+    });
+    picks.push(pool[0]); steps.push({ who: -1, type: 'd', map: pool[0] });
+    return { maps: picks, steps, seq };
+  }
+  function autoChoice(pool, type, mine, theirs) {
+    const v = id => ((mine && mine[id]) || 60) - ((theirs && theirs[id]) || 60) + rnd() * 8;
+    return pool.map(id => [id, v(id)]).sort((a, b) => (type === 'p' ? b[1] - a[1] : a[1] - b[1]))[0][0];
+  }
+
+  G.Engine = { rnd, setSeed, ri, pick, wpick, clamp, mapById, path, ATK_TACTICS, DEF_TACTICS, agentRole, autoComp, compInfo, createMatch, playRound, finishMatch, timeout, playerStats, autoVeto, autoChoice };
+})(typeof window !== 'undefined' ? window : globalThis);
