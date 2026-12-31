@@ -14,8 +14,16 @@ O formato do circuito, os mapas e os agentes vêm dos resumos de busca.
 - Cada jogador fica no último time pelo qual jogou; titulares são os cinco com mais rounds no último evento do time.
 - **Nota**: rating médio do ano, com bônus para eventos internacionais. **Função e agentes**: os que de fato jogou.
 - **Estimativas**: idade (o site não informa; sem referência, 22), capitão (IGL), salário e valor de mercado.
+  Capitães conferidos por busca: erde, vora, Jamppi, Avez, nAts, xavi8k, Francis, SiuFatBB, K1ra e WsLeo.
+  Os demais são estimativa. O Wikidata recusou as consultas de datas de nascimento (limite de pedidos).
 - Parceiros seguem a lista de 2027. Crazy Raccoon, GAM e Weibo ficam de fora porque não aparecem nos eventos de 2026.
 - Jovens marcados como "fictício" são gerados pelo jogo para repor o mercado.
+
+## Mapas
+- Ascent, Breeze, Fracture, Icebox, Pearl e Split entraram além dos sete da rotação.
+- As posições de sites e rotas foram medidas sobre minimapas e nomes de lugares publicados no Hugging Face
+  (`snowccat/valorant-ai`, `naithai/valorant-minimap-coach`). Nenhuma imagem deles faz parte do jogo.
+- Sem fonte para Summit: o esquema dele é inventado.
 
 ## Principais fontes
 - https://www.talkesport.com/news/valorant/vct-2027-rosters/

@@ -34,9 +34,9 @@ NAME = {'kayo': 'KAY/O'}
 # idades conhecidas/estimadas (o vlr não informa); o resto recebe 22
 AGES = dict(x.split(':') for x in '''Cryocells:22 Asuna:23 bang:24 vora:19 Timotino:19 trent:20 leaf:22 valyn:24 jawgemo:23 babybay:26 lukxo:20 erde:18 tkzin:20 DaviH:19
  Darker:20 Ethan:26 brawk:22 mada:22 skuba:21 keiko:22 johnqt:26 N4RRATE:22 zekken:20 aspas:22 Boaster:30 kaajak:20 Alfajer:20 Chronicle:23 Derke:23 Jamppi:24 nAts:23
- Kicks:21 kamo:21 SUYGETSU:24 LewN:21 dos9:21 avez:19 benjyfishy:22 RieNs:19 Wo0t:19 f0rsakeN:22 something:23 invy:21 PatMen:22 Jinggg:22 d4v41:27 t3xture:23 Karon:22
+ Kicks:21 kamo:21 SUYGETSU:24 LewN:21 dos9:21 Avez:19 benjyfishy:22 RieNs:19 Wo0t:19 f0rsakeN:22 something:23 invy:21 PatMen:22 Jinggg:22 d4v41:27 t3xture:23 Karon:22
  stax:25 BuZz:22 iZu:18 Meteor:26 Munchkin:28 MaKo:24 ZmjjKK:21 CHICHOO:22 nobody:23 Smoggy:21 johnqt:26 Zellsis:28 Shao:25 ANGE1:35 marteen:19 Jamelinho213:17'''.split())
-IGL = set('Ethan valyn Boaster erde johnqt nAts Jamppi kiNgg Less Zellsis f0rsakeN MaKo Munchkin nobody starxo ANGE1'.split())
+IGL = set('Ethan valyn Boaster erde johnqt nAts Jamppi kiNgg Less Zellsis f0rsakeN MaKo Munchkin nobody starxo ANGE1 vora Avez xavi8k Francis SiuFatBB K1ra WsLeo'.split())
 
 teams = parse_teams(T1, 1) + parse_teams(T2, 2)
 players = collections.defaultdict(list)

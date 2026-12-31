@@ -1,7 +1,7 @@
 # Protocolo Coach
 
 Simulador de carreira de técnico, inspirado no circuito competitivo de Valorant. Projeto de fã, não oficial,
-sem vínculo com a Riot Games. Não usa logos, artes, minimapas nem fontes oficiais.
+sem vínculo com a Riot Games. O jogo não traz logos, artes, minimapas nem fontes oficiais.
 
 ## Como jogar
 Abra `index.html` no navegador (não precisa instalar nada). O progresso fica salvo no próprio navegador.
@@ -25,10 +25,18 @@ habilidades simuladas uma a uma.
 4. Temporada: Classificatória → Kickoff → Masters Seoul → Open e Cup 1 → Masters València → Open e Cup 2 →
    Champions Austin → offseason.
 
+## Mapas e imagens
+O veto usa os 13 mapas. Na aba **Táticas** dá para voltar à rotação competitiva de 7.
+
+No botão **Imagens** você pode adicionar minimapas e ícones de agentes que tenha salvos (o nome do arquivo precisa
+conter o nome do mapa ou do agente). Eles ficam só no seu navegador. O minimapa precisa ser o limpo, visto de cima,
+com fundo transparente ou de uma cor só; o jogo gira a imagem até encaixar. Summit ainda não aceita imagem.
+
 ## O que é simplificado
 - Formatos de torneio, pontuação para o Champions, premiações por colocação, salários e orçamentos são regras do jogo.
 - Utilitários dão vantagem em duelos; habilidades não são simuladas uma a uma. Ultimates são um bônus no duelo.
-- Os mapas 2D são esquemas próprios, não réplicas.
+- Os 13 mapas têm desenho próprio em blocos. A posição de sites, meio e rotas segue o traçado real de 12 deles,
+  de forma simplificada; o de Summit é um esquema inventado.
 - Notas, idades e salários são estimativas. Para mudar um elenco, edite `js/elencos.js` (gerado por `tools/gerar_elencos.py`).
 
 ## Testes
