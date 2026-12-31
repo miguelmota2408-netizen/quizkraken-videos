@@ -335,7 +335,7 @@
       if (ctx.util) pw *= 1.28;
       if (u.ultOn) pw *= 1.3;
       if (u.x.weapon === 'op' && ctx.holding) pw *= 1.12;
-      if (u.side === atkIdx) pw *= 1 + (map.atk - 0.485) * 3;
+      if (u.side === atkIdx) pw *= 0.93 + (map.atk - 0.485) * 3;
       return pw;
     };
 

@@ -30,10 +30,14 @@ Elencos e estatísticas vêm das páginas do vlr.gg. Circuito, mapas, agentes e 
 - Quase todas vêm de um site só (Esports Charts, eGamersWorld ou ProSettings), sem segunda conferência.
 
 ## Mapas
-- Doze minimapas reais, lidos para gerar sites e rotas (`tools/gerar_rotas.js`). Imagens e nomes de lugares:
+- Treze minimapas reais, lidos para gerar sites e rotas (`tools/gerar_rotas.js`). Imagens e nomes de lugares:
   `snowccat/valorant-ai` e `naithai/valorant-minimap-coach`, no Hugging Face.
 - As imagens não vão para o repositório. O Valoplant não foi usado: o site é bloqueado no ambiente de trabalho.
-- Sem fonte para Summit: o esquema dele é inventado.
+- Summit: minimapa e nomes de lugares de `valorant-api.com`.
+- Quedas de sentido único são tratadas como passagem comum.
+
+## Logos
+- 146 dos 149 times, das páginas de time do vlr.gg. Logos escuros foram clareados ou ganharam uma placa clara.
 
 ## Principais fontes
 - https://www.talkesport.com/news/valorant/vct-2027-rosters/

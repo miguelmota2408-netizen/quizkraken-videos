@@ -41,9 +41,10 @@ Assistente técnico, analista, preparador mental e olheiro. São pessoas genéri
 treino, leitura do rival, moral e pressão, informação do mercado.
 
 ## Imagens
-Minimapas e ícones de agentes ficam em `img/maps` e `img/agents`, **fora do git**: são da Riot Games e este repositório
-é público. Sem a pasta, o jogo usa desenhos em blocos e siglas. No botão **Imagens** também dá para adicionar arquivos
-(o nome precisa conter o nome do mapa ou do agente). Summit não tem minimapa: o esquema dele é inventado.
+Minimapas, ícones de agentes e logos dos times ficam em `img/maps`, `img/agents` e `img/teams`, **fora do git**: são da
+Riot Games e dos clubes, e este repositório é público. Sem a pasta, o jogo usa desenhos em blocos e siglas. No botão **Imagens** também dá para adicionar arquivos
+(o nome precisa conter o nome do mapa ou do agente). Três times (X-CAST, So:sweet e TEAM EGO) não têm logo
+no vlr.gg e aparecem com a sigla.
 
 ## O que é simplificado
 - Formatos de torneio, pontos para o Champions, premiações, salários e orçamentos são regras do jogo.
@@ -52,7 +53,8 @@ Minimapas e ícones de agentes ficam em `img/maps` e `img/agents`, **fora do git
 
 ## Regerar dados
     python3 -I tools/gerar_elencos.py stats.json js/elencos.js stats2.json times2.json tools/nascimentos.txt
-    node tools/gerar_rotas.js      # rotas dos 12 mapas, a partir de img/maps
+    node tools/gerar_rotas.js      # rotas dos 13 mapas, a partir de img/maps
+    python3 -I tools/preparar_logos.py originais img/teams   # logos legíveis no fundo escuro
 
 Os `.json` são coletas do vlr.gg e não estão no repositório. Para corrigir uma idade, edite `tools/nascimentos.txt`.
 

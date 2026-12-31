@@ -12,7 +12,7 @@
     S: ['Killjoy', 'Cypher', 'Sage', 'Chamber', 'Deadlock', 'Vyse', 'Veto']
   };
 
-  /* Mapas: esquemas próprios (não são os minimapas oficiais). Coordenadas 0..1000.
+  /* Mapas: posições lidas dos minimapas do jogo, em coordenadas 0..1000.
    * a = base atacante, d = base defensora. meta = agentes que ganham bônus no mapa. */
   const MAPS = [
     { id: 'abyss', name: 'Abyss', atk: 0.48, meta: ['Jett', 'Omen', 'Sova', 'Astra', 'Cypher'], tip: 'Bordas sem proteção: cuidado em duelos abertos.', real: true,
@@ -48,9 +48,9 @@
     { id: 'split', name: 'Split', atk: 0.47, meta: ['Raze', 'Omen', 'Skye', 'Sage', 'Cypher'], tip: 'Corredores apertados favorecem a defesa.', real: true,
       nodes: { a: [475, 883], d: [475, 117], A: [875, 333], B: [192, 325], bl: [250, 750], bm: [133, 550], al: [800, 700], am: [850, 525], mid: [475, 625], vent: [458, 483], mk: [325, 517], mt: [650, 317], cb: [342, 258], ca: [750, 167] },
       edges: 'a-bl bl-bm bm-B a-al al-am am-A a-mid mid-vent vent-mt mt-A vent-mk mk-B mt-d d-cb cb-B d-ca ca-A' },
-    { id: 'summit', name: 'Summit', atk: 0.50, meta: ['Neon', 'Clove', 'KAY/O', 'Tejo', 'Deadlock'], tip: 'Mapa novo: passagens verticais e entradas apertadas.',
-      nodes: { a: [500, 910], d: [500, 90], al: [240, 780], bl: [760, 780], am: [500, 660], lo: [130, 540], A: [230, 300], B: [780, 300], mid: [500, 440], hi: [870, 540], ct: [500, 230] },
-      edges: 'a-al a-bl a-am al-lo lo-A al-am am-mid bl-hi hi-B bl-am mid-A mid-B mid-ct ct-A ct-B ct-d A-d B-d' },
+    { id: 'summit', name: 'Summit', atk: 0.50, meta: ['Neon', 'Clove', 'KAY/O', 'Tejo', 'Deadlock'], tip: 'Mapa novo: meio grande com ligação para os dois sites e quedas de sentido único.', real: true,
+      nodes: { a: [490, 925], d: [517, 100], A: [925, 440], B: [125, 320], al: [690, 725], am: [700, 560], ag: [780, 440], lk: [651, 350], mb: [636, 485], mid: [505, 540], mt: [484, 420], mw: [484, 326], bt: [335, 610], bl: [270, 660], bm: [186, 491], bk: [325, 400], cb: [280, 190], ha: [680, 260], ca: [800, 265], cv: [945, 265] },
+      edges: 'a-al a-bl al-am am-ag ag-A al-mid bl-bm bm-B bl-bt bt-mid mid-mt mid-mb mb-lk lk-ag mt-bk bk-B mw-lk mw-bk mw-d d-cb cb-B d-ha ha-ca ca-cv cv-A' },
     { id: 'sunset', name: 'Sunset', atk: 0.49, meta: ['Neon', 'Omen', 'Gekko', 'Breach', 'Cypher'], tip: 'Controle de meio é quase obrigatório.', real: true,
       nodes: { a: [533, 942], d: [500, 67], A: [817, 392], B: [113, 437], bl: [183, 625], bm: [92, 533], al: [717, 642], am: [825, 500], mid: [542, 625], mt: [500, 308], lk: [367, 450], mk: [633, 483], cb: [225, 300], ca: [792, 217] },
       edges: 'a-bl bl-bm bm-B a-al al-am am-A a-mid mid-mt mid-lk lk-B mid-mk mk-A lk-mt mk-mt d-cb cb-B d-ca ca-A mt-d bl-mid al-mid' }

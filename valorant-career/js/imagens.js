@@ -118,7 +118,6 @@
       const map = MAPS.find(m => base.includes(m.id));
       const agent = NAMES.find(n => base.includes(norm(n)));
       if (!map && !agent) { failed.push(`${file.name}: o nome não diz qual mapa ou agente é`); continue; }
-      if (map && !map.real) { failed.push(`${file.name}: ainda não sei encaixar ${map.name}`); continue; }
       let img;
       const url = URL.createObjectURL(file);
       try { img = await loadImg(url); } catch (e) { failed.push(`${file.name}: não é uma imagem`); continue; } finally { URL.revokeObjectURL(url); }

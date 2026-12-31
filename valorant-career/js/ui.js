@@ -10,7 +10,18 @@
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const money = v => (v < 0 ? '-' : '') + '$' + Math.abs(Math.round(v / 1000)).toLocaleString('pt-BR') + 'k';
-  const badge = (t, lg) => `<span class="badge ${lg ? 'lg' : ''}" style="background:${esc(t.color)}">${esc(t.tag)}</span>`;
+  /* logo do time (img/teams, fora do git); sem o arquivo, fica o hexágono com a sigla */
+  const LOGOS = new Set(ELENCOS.teams.map(t => t.id).filter(id => !['xc', 'swt', 'ego'].includes(id)));
+  const hexagon = (t, lg) => `<span class="badge ${lg ? 'lg' : ''}" style="background:${esc(t.color)}">${esc(t.tag)}</span>`;
+  const badge = (t, lg) => LOGOS.has(t.id) ? `<img class="logo ${lg ? 'lg' : ''}" src="img/teams/${t.id}.png" alt="${esc(t.tag)}" data-color="${esc(t.color)}">` : hexagon(t, lg);
+  const mini = t => LOGOS.has(t.id) ? `<img class="logo mini" src="img/teams/${t.id}.png" alt="${esc(t.tag)}" data-color="${esc(t.color)}">` : `<span style="color:${esc(t.color)}">◆</span>`;
+  document.addEventListener('error', e => {
+    const i = e.target;
+    if (!i.matches || !i.matches('img.logo')) return;
+    LOGOS.delete(i.getAttribute('src').slice(10, -4));
+    const t = { tag: i.alt, color: i.dataset.color };
+    i.outerHTML = i.classList.contains('mini') ? mini(t) : hexagon(t, i.classList.contains('lg'));
+  }, true);
   const toast = msg => {
     const el = document.getElementById('toast');
     el.textContent = msg; el.classList.add('show');
@@ -194,7 +205,7 @@
   A.quit = () => { save(); go('title'); };
 
   const windowOpen = st => !st.stage && C.phaseInfo(st).window;
-  const nameCell = (st, id) => `<span style="color:${esc(st.teams[id].color)}">◆</span> ${esc(st.teams[id].name)}`;
+  const nameCell = (st, id) => `${mini(st.teams[id])} ${esc(st.teams[id].name)}`;
 
   function central() {
     const st = UI.st, info = C.phaseInfo(st), stage = st.stage;
